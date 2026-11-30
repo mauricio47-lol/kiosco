@@ -59,3 +59,14 @@ class ProductoForm(forms.ModelForm):
                 "El precio de venta no puede ser menor al precio de costo."
             )
         return cleaned_data
+
+    def clean_codigo_barras(self):
+        codigo = self.cleaned_data["codigo_barras"].strip()
+        qs = Producto.objects.filter(codigo_barras=codigo)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise forms.ValidationError("Ya existe un producto con este código de barras.")
+        return codigo
+
+

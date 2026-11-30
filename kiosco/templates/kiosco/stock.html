@@ -1,194 +1,381 @@
 {% extends "kiosco/base.html" %}
 
 {% block content %}
-<div class="row g-4">
-    <!-- Columna izquierda: Buscador y tabla de productos -->
-    <div class="col-lg-8">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <h2 class="h5 fw-bold mb-0">Stock</h2>
-            <button type="button" class="btn btn-light text-primary fw-medium btn-sm px-3"
-                    onclick="document.getElementById('id_codigo_barras').focus()">
-                <i class="bi bi-upc-scan me-1"></i> Escanear nuevo
-            </button>
-        </div>
-
-        <!-- Barra de búsqueda por GET -->
-        <form method="get" class="mb-3">
-            <div class="input-group">
-                <span class="input-group-text bg-white border-end-0 text-muted">
-                    <i class="bi bi-search"></i>
-                </span>
-                <input type="text" name="q" value="{{ query }}"
-                       class="form-control border-start-0 ps-0"
-                       placeholder="Buscar por producto, categoría o código">
-                {% if query %}
-                    <a href="{% url 'kiosco:stock' %}" class="btn btn-outline-secondary">Limpiar</a>
-                {% endif %}
-            </div>
-        </form>
-
-        <!-- Tabla de inventario -->
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead class="text-muted small">
-                    <tr>
-                        <th>Producto</th>
-                        <th>Precio</th>
-                        <th>Stock</th>
-                        <th class="text-end">Acciones</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for p in productos %}
-                    <tr>
-                        <td>
-                            <div class="fw-semibold text-dark">{{ p.nombre }}</div>
-                            <small class="text-muted">
-                                {{ p.categoria.nombre|default:"General" }} · {{ p.codigo_barras }}
-                            </small>
-                        </td>
-                        <td>
-                            <div class="fw-bold">$ {{ p.precio_venta }}</div>
-                            <small class="text-muted">Costo: $ {{ p.precio_costo }}</small>
-                        </td>
-                        <td>
-                            {% if p.stock_actual == 0 %}
-                                <span class="badge rounded-pill bg-danger">{{ p.stock_actual }} u.</span>
-                            {% elif p.stock_actual <= p.stock_minimo %}
-                                <span class="badge rounded-pill bg-warning text-dark">{{ p.stock_actual }} u.</span>
-                            {% else %}
-                                <span class="badge rounded-pill bg-success">{{ p.stock_actual }} u.</span>
-                            {% endif %}
-                            <small class="text-muted d-block" style="font-size: 0.72rem;">Mín: {{ p.stock_minimo }}</small>
-                        </td>
-                        <td class="text-end">
-                            <div class="d-inline-flex align-items-center gap-1">
-                                <form method="post" action="{% url 'kiosco:ajustar_stock' p.id %}">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="accion" value="restar">
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary px-2"
-                                            {% if p.stock_actual == 0 %}disabled{% endif %}>−</button>
-                                </form>
-                                <form method="post" action="{% url 'kiosco:ajustar_stock' p.id %}">
-                                    {% csrf_token %}
-                                    <input type="hidden" name="accion" value="sumar">
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary px-2">+</button>
-                                </form>
-                                <a href="{% url 'kiosco:caja' %}?codigo={{ p.codigo_barras }}"
-                                   class="btn btn-sm btn-primary ms-1">Vender</a>
-                            </div>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="4" class="text-center text-muted py-4">
-                            {% if query %}
-                                No se encontraron productos para "{{ query }}".
-                            {% else %}
-                                Todavía no hay productos cargados. Agregá el primero desde el panel derecho.
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+<!-- Encabezado de sección -->
+<div class="d-flex justify-content-between align-items-start mb-4">
+    <div>
+        <h1 class="h3 fw-bold text-white mb-1">Productos</h1>
+        <p class="text-secondary small mb-0">Alta rápida y control diario de precios y stock</p>
     </div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-outline-secondary"
+                data-bs-toggle="modal" data-bs-target="#modalCategoria">
+            <i class="bi bi-tag me-1"></i> + Categoría
+        </button>
+        <button type="button" class="btn btn-primary fw-semibold px-3"
+                data-bs-toggle="modal" data-bs-target="#modalNuevoProducto">
+            <i class="bi bi-plus-lg me-1"></i> Nuevo producto
+        </button>
+    </div>
+</div>
 
-    <!-- Columna derecha: Tarjeta Nuevo producto -->
-    <div class="col-lg-4">
-        <div class="border rounded-3 p-3 bg-white">
-            <h3 class="h6 fw-bold mb-3">Nuevo producto</h3>
+<!-- Barra de búsqueda -->
+<form method="get" class="mb-3">
+    <div class="input-group">
+        <span class="input-group-text border-end-0 text-secondary">
+            <i class="bi bi-search"></i>
+        </span>
+        <input type="text" name="q" value="{{ query }}"
+               class="form-control border-start-0 ps-0"
+               placeholder="Buscar por nombre, código de barras o categoría...">
+        {% if query %}
+            <a href="{% url 'kiosco:stock' %}" class="btn btn-outline-secondary">Limpiar</a>
+        {% endif %}
+    </div>
+</form>
 
-            {% if form.errors %}
-                <div class="alert alert-danger py-2 small">
-                    {% for field in form %}
-                        {% for error in field.errors %}
-                            <div>{{ error }}</div>
-                        {% endfor %}
-                    {% endfor %}
-                    {% for error in form.non_field_errors %}
-                        <div>{{ error }}</div>
-                    {% endfor %}
-                </div>
-            {% endif %}
+<!-- Tabla principal -->
+<div class="panel-oscuro p-0 overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover table-kiosco align-middle mb-0">
+            <thead class="text-secondary small border-bottom border-secondary-subtle">
+                <tr>
+                    <th class="ps-3 py-3">Nombre</th>
+                    <th>Código de Barras</th>
+                    <th>Precio costo</th>
+                    <th>Precio público</th>
+                    <th>Stock</th>
+                    <th class="text-end pe-3">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in productos %}
+                <tr>
+                    <td class="ps-3 py-3">
+                        <div class="fw-semibold text-white">{{ p.nombre }}</div>
+                        <small class="text-secondary">{{ p.categoria.nombre|default:"Sin categoría" }}</small>
+                    </td>
+                    <td class="font-monospace text-light small">{{ p.codigo_barras }}</td>
+                    <td class="text-secondary">$ {{ p.precio_costo }}</td>
+                    <td class="fw-bold text-white">$ {{ p.precio_venta }}</td>
+                    <td>
+                        {% if p.stock_actual == 0 %}
+                            <div class="fw-bold text-white">{{ p.stock_actual }} u.</div>
+                            <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Sin stock</span>
+                        {% elif p.stock_actual <= p.stock_minimo %}
+                            <div class="fw-bold text-warning">{{ p.stock_actual }} u.</div>
+                            <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle" style="font-size: 0.68rem;">Stock bajo</span>
+                        {% else %}
+                            <span class="fw-semibold text-light">{{ p.stock_actual }} u.</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end pe-3">
+                        <div class="d-inline-flex align-items-center gap-1">
+                            <form method="post" action="{% url 'kiosco:ajustar_stock' p.id %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="restar">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary px-2"
+                                        title="Descontar 1" {% if p.stock_actual == 0 %}disabled{% endif %}>−</button>
+                            </form>
+                            <form method="post" action="{% url 'kiosco:ajustar_stock' p.id %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="sumar">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary px-2"
+                                        title="Sumar 1">+</button>
+                            </form>
 
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-light ms-1"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#modalEditarProducto"
+                                    data-url="{% url 'kiosco:editar_producto' p.id %}"
+                                    data-nombre="{{ p.nombre }}"
+                                    data-codigo="{{ p.codigo_barras }}"
+                                    data-costo="{{ p.precio_costo|stringformat:'.2f' }}"
+                                    data-venta="{{ p.precio_venta|stringformat:'.2f' }}"
+                                    data-categoria="{{ p.categoria.id|default:'' }}"
+                                    data-stock="{{ p.stock_actual }}"
+                                    data-minimo="{{ p.stock_minimo }}">
+                                <i class="bi bi-pencil"></i> Editar
+                            </button>
+
+                            <a href="{% url 'kiosco:caja' %}?codigo={{ p.codigo_barras }}"
+                               class="btn btn-sm btn-primary">Vender</a>
+
+                            <form method="post" action="{% url 'kiosco:bajar_producto' p.id %}"
+                                  onsubmit="return confirm('¿Dar de baja {{ p.nombre|escapejs }}? Se ocultará del catálogo sin borrar sus ventas.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger px-2"
+                                        title="Dar de baja">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="6" class="text-center text-secondary py-5">
+                        {% if query %}
+                            No hay coincidencias para "<strong>{{ query }}</strong>".
+                        {% else %}
+                            Todavía no cargaste productos. Hacé clic en <strong>+ Nuevo producto</strong> para empezar.
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Nuevo Producto -->
+<div class="modal fade" id="modalNuevoProducto" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
             <form method="post">
                 {% csrf_token %}
-                <div class="mb-2">
-                    <label class="form-label small text-muted mb-1">Nombre</label>
-                    {{ form.nombre }}
+                <div class="modal-header border-bottom border-secondary-subtle">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0">Nuevo producto</h5>
+                        <small class="text-secondary">Completá los datos del artículo para el catálogo</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
 
-                <div class="mb-2">
-                    <label class="form-label small text-muted mb-1">Categoría</label>
-                    <div class="input-group">
-                        {{ form.categoria }}
-                        <button type="button" class="btn btn-outline-secondary"
-                                data-bs-toggle="modal" data-bs-target="#modalCategoria"
-                                title="Nueva categoría">+</button>
+                <div class="modal-body">
+                    {% if form.errors %}
+                        <div class="alert alert-danger py-2 small">
+                            {% for field in form %}
+                                {% for error in field.errors %}
+                                    <div><strong>{{ field.label }}:</strong> {{ error }}</div>
+                                {% endfor %}
+                            {% endfor %}
+                            {% for error in form.non_field_errors %}
+                                <div>{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Nombre del producto <span class="text-warning">*</span></label>
+                            {{ form.nombre }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Código de barras <span class="text-warning">*</span></label>
+                            {{ form.codigo_barras }}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Costo</label>
+                            {{ form.precio_costo }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Ganancia sobre costo (%)</label>
+                            <input type="number" id="input_ganancia" class="form-control" step="0.1" placeholder="Ej: 35">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Precio de venta <span class="text-warning">*</span></label>
+                            {{ form.precio_venta }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Categoría</label>
+                            {{ form.categoria }}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock inicial</label>
+                            {{ form.stock_actual }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock mínimo (alerta)</label>
+                            {{ form.stock_minimo }}
+                        </div>
                     </div>
                 </div>
 
-                <div class="row g-2 mb-2">
-                    <div class="col-6">
-                        <label class="form-label small text-muted mb-1">Precio costo</label>
-                        {{ form.precio_costo }}
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small text-muted mb-1">Precio venta</label>
-                        {{ form.precio_venta }}
-                    </div>
+                <div class="modal-footer border-top border-secondary-subtle">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">Guardar producto</button>
                 </div>
-
-                <div class="row g-2 mb-2">
-                    <div class="col-6">
-                        <label class="form-label small text-muted mb-1">Stock inicial</label>
-                        {{ form.stock_actual }}
-                    </div>
-                    <div class="col-6">
-                        <label class="form-label small text-muted mb-1">Stock mínimo</label>
-                        {{ form.stock_minimo }}
-                    </div>
-                </div>
-
-                <div class="mb-3">
-                    <label class="form-label small text-muted mb-1">Código de barras</label>
-                    <div class="input-group">
-                        <span class="input-group-text bg-white text-muted">
-                            <i class="bi bi-upc"></i>
-                        </span>
-                        {{ form.codigo_barras }}
-                    </div>
-                </div>
-
-                <button type="submit" class="btn btn-primary w-100 fw-semibold">
-                    Agregar producto
-                </button>
             </form>
         </div>
     </div>
 </div>
 
-<!-- Modal rápido para nueva categoría -->
+<!-- Modal Nueva Categoría -->
 <div class="modal fade" id="modalCategoria" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-sm">
-        <div class="modal-content">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
             <form method="post" action="{% url 'kiosco:crear_categoria' %}">
                 {% csrf_token %}
-                <div class="modal-header py-2">
-                    <h5 class="modal-title fs-6 fw-bold">Nueva categoría</h5>
+                <div class="modal-header border-bottom border-secondary-subtle py-2">
+                    <h6 class="modal-title fw-bold text-white">Nueva categoría</h6>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
                     <input type="text" name="nombre_categoria" class="form-control"
                            placeholder="Ej: Bebidas, Golosinas..." required>
                 </div>
-                <div class="modal-footer py-2">
-                    <button type="submit" class="btn btn-primary btn-sm w-100">Guardar categoría</button>
+                <div class="modal-footer border-top border-secondary-subtle py-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-100">Guardar</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
+
+<!-- Modal Editar Producto -->
+<div class="modal fade" id="modalEditarProducto" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <form method="post" id="formEditarProducto" action="">
+                {% csrf_token %}
+                <div class="modal-header border-bottom border-secondary-subtle">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0">Editar producto</h5>
+                        <small class="text-secondary">Modificá precios, categoría o stock del artículo</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Nombre del producto <span class="text-warning">*</span></label>
+                            <input type="text" name="nombre" id="edit_nombre" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Código de barras <span class="text-warning">*</span></label>
+                            <input type="text" name="codigo_barras" id="edit_codigo" class="form-control" required>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Costo</label>
+                            <input type="number" name="precio_costo" id="edit_costo" class="form-control" step="0.01" min="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Ganancia sobre costo (%)</label>
+                            <input type="number" id="edit_ganancia" class="form-control" step="0.1" placeholder="Ej: 35">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Precio de venta <span class="text-warning">*</span></label>
+                            <input type="number" name="precio_venta" id="edit_venta" class="form-control" step="0.01" min="0" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Categoría</label>
+                            <select name="categoria" id="edit_categoria" class="form-select">
+                                <option value="">Sin categoría (General)</option>
+                                {% for cat in form.fields.categoria.queryset %}
+                                    <option value="{{ cat.id }}">{{ cat.nombre }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock actual</label>
+                            <input type="number" name="stock_actual" id="edit_stock" class="form-control" min="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock mínimo (alerta)</label>
+                            <input type="number" name="stock_minimo" id="edit_minimo" class="form-control" min="0">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top border-secondary-subtle">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">Guardar cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        // --- 1. Lógica para el Modal de Nuevo Producto ---
+        const modalNuevo = document.getElementById("modalNuevoProducto");
+        const inputNombre = document.getElementById("id_nombre");
+        const inputCosto = document.getElementById("id_precio_costo");
+        const inputGanancia = document.getElementById("input_ganancia");
+        const inputVenta = document.getElementById("id_precio_venta");
+
+        modalNuevo.addEventListener("shown.bs.modal", function () {
+            inputNombre.focus();
+        });
+
+        {% if form.errors %}
+            new bootstrap.Modal(modalNuevo).show();
+        {% endif %}
+
+        function actualizarNuevoDesdeGanancia() {
+            const costo = parseFloat(inputCosto.value) || 0;
+            const ganancia = parseFloat(inputGanancia.value);
+            if (costo > 0 && !isNaN(ganancia)) {
+                inputVenta.value = (costo * (1 + ganancia / 100)).toFixed(2);
+            }
+        }
+
+        function actualizarNuevoDesdeVenta() {
+            const costo = parseFloat(inputCosto.value) || 0;
+            const venta = parseFloat(inputVenta.value) || 0;
+            if (costo > 0 && venta > 0) {
+                inputGanancia.value = (((venta - costo) / costo) * 100).toFixed(1);
+            }
+        }
+
+        inputCosto.addEventListener("input", actualizarNuevoDesdeGanancia);
+        inputGanancia.addEventListener("input", actualizarNuevoDesdeGanancia);
+        inputVenta.addEventListener("input", actualizarNuevoDesdeVenta);
+
+        // --- 2. Lógica para el Modal de Edición ---
+        const modalEditar = document.getElementById("modalEditarProducto");
+        const formEditar = document.getElementById("formEditarProducto");
+        const editCosto = document.getElementById("edit_costo");
+        const editGanancia = document.getElementById("edit_ganancia");
+        const editVenta = document.getElementById("edit_venta");
+
+        modalEditar.addEventListener("show.bs.modal", function (event) {
+            const btn = event.relatedTarget;
+            formEditar.action = btn.dataset.url;
+            document.getElementById("edit_nombre").value = btn.dataset.nombre;
+            document.getElementById("edit_codigo").value = btn.dataset.codigo;
+            editCosto.value = btn.dataset.costo;
+            editVenta.value = btn.dataset.venta;
+            document.getElementById("edit_categoria").value = btn.dataset.categoria;
+            document.getElementById("edit_stock").value = btn.dataset.stock;
+            document.getElementById("edit_minimo").value = btn.dataset.minimo;
+
+            const c = parseFloat(btn.dataset.costo) || 0;
+            const v = parseFloat(btn.dataset.venta) || 0;
+            editGanancia.value = (c > 0 && v > 0) ? (((v - c) / c) * 100).toFixed(1) : "";
+        });
+
+        function actualizarEditarDesdeGanancia() {
+            const c = parseFloat(editCosto.value) || 0;
+            const g = parseFloat(editGanancia.value);
+            if (c > 0 && !isNaN(g)) {
+                editVenta.value = (c * (1 + g / 100)).toFixed(2);
+            }
+        }
+
+        function actualizarEditarDesdeVenta() {
+            const c = parseFloat(editCosto.value) || 0;
+            const v = parseFloat(editVenta.value) || 0;
+            if (c > 0 && v > 0) {
+                editGanancia.value = (((v - c) / c) * 100).toFixed(1);
+            }
+        }
+
+        editCosto.addEventListener("input", actualizarEditarDesdeGanancia);
+        editGanancia.addEventListener("input", actualizarEditarDesdeGanancia);
+        editVenta.addEventListener("input", actualizarEditarDesdeVenta);
+    });
+</script>
 {% endblock %}
