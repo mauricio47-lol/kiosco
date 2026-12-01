@@ -50,7 +50,7 @@
         </div>
 
         <!-- Buscador / Lector de código de barras -->
-        <div class="input-group input-group-lg mb-3">
+        <div class="input-group input-group-lg mb-1">
             <span class="input-group-text text-primary border-end-0">
                 <i class="bi bi-upc-scan"></i>
             </span>
@@ -60,8 +60,9 @@
                 <kbd class="bg-dark border border-secondary-subtle">F1</kbd>
             </span>
         </div>
+        <div id="estadoScanner" class="small mb-2" style="min-height: 1.3rem;"></div>
 
-        <!-- Grilla de productos (estilo NetGestión) -->
+        <!-- Grilla de productos -->
         <div class="row g-2" id="grillaProductos">
             {% for p in productos %}
             <div class="col-6 col-md-4 col-xl-3 item-grilla"
@@ -176,13 +177,38 @@
 
     const STORAGE_KEY = "gestor_kiosco_carrito";
     let carrito = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    let timerAutoScan = null;
+    let timerMensaje = null;
 
     const inputScanner = document.getElementById("inputScanner");
+    const estadoScanner = document.getElementById("estadoScanner");
     const inputPagaCon = document.getElementById("inputPagaCon");
     const textoVuelto = document.getElementById("textoVuelto");
     const textoTotal = document.getElementById("textoTotal");
     const btnCobrar = document.getElementById("btnCobrar");
     const btnVaciar = document.getElementById("btnVaciar");
+
+    function enfocarScanner() {
+        inputScanner.focus();
+    }
+
+    function mostrarEstado(texto, tipo = "success") {
+        clearTimeout(timerMensaje);
+        const clases = {
+            success: "text-success fw-medium",
+            danger: "text-danger fw-medium",
+            warning: "text-warning fw-medium"
+        };
+        estadoScanner.className = `small mb-2 ${clases[tipo] || "text-secondary"}`;
+        estadoScanner.textContent = texto;
+        timerMensaje = setTimeout(() => {
+            estadoScanner.textContent = "";
+        }, 2800);
+    }
+
+    function resetearFiltroGrilla() {
+        document.querySelectorAll(".item-grilla").forEach(c => c.classList.remove("d-none"));
+    }
 
     function guardarEstado() {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(carrito));
@@ -190,13 +216,18 @@
     }
 
     function agregarProducto(prod) {
-        if (!prod || prod.stock <= 0) return;
+        if (!prod) return false;
+
+        if (prod.stock <= 0) {
+            mostrarEstado(`Sin stock disponible de "${prod.nombre}".`, "danger");
+            return false;
+        }
 
         const existente = carrito.find(item => item.id === prod.id);
         if (existente) {
             if (existente.cantidad >= prod.stock) {
-                alert(`No hay más stock disponible de ${prod.nombre} (máx: ${prod.stock}).`);
-                return;
+                mostrarEstado(`Stock máximo alcanzado para "${prod.nombre}" (${prod.stock} u.).`, "warning");
+                return false;
             }
             existente.cantidad += 1;
         } else {
@@ -207,11 +238,15 @@
                 cantidad: 1
             });
         }
+
         guardarEstado();
+        mostrarEstado(`+1 ${prod.nombre} ($ ${prod.precio.toFixed(2)})`, "success");
+        return true;
     }
 
     function agregarPorId(id) {
         agregarProducto(mapaPorId[id]);
+        enfocarScanner();
     }
 
     function cambiarCantidad(id, delta) {
@@ -224,18 +259,21 @@
         if (nuevaCant <= 0) {
             carrito.splice(idx, 1);
         } else if (prod && nuevaCant > prod.stock) {
-            alert(`Stock máximo alcanzado (${prod.stock} u.).`);
+            mostrarEstado(`Stock máximo alcanzado (${prod.stock} u.).`, "warning");
+            enfocarScanner();
             return;
         } else {
             carrito[idx].cantidad = nuevaCant;
         }
         guardarEstado();
+        enfocarScanner();
     }
 
     function vaciarCarrito() {
         carrito = [];
         inputPagaCon.value = "";
         guardarEstado();
+        enfocarScanner();
     }
 
     function calcularTotal() {
@@ -296,49 +334,96 @@
         `).join("");
     }
 
-    // Filtrado en vivo + lectura de código de barras con Enter
+    function procesarCodigoEscaneado(codigoRaw, esConfirmacionExplicita = false) {
+        clearTimeout(timerAutoScan);
+        const codigo = codigoRaw.trim().toLowerCase();
+        if (!codigo) return;
+
+        const prodExacto = mapaPorCodigo[codigo];
+        if (prodExacto) {
+            agregarProducto(prodExacto);
+            inputScanner.value = "";
+            resetearFiltroGrilla();
+            enfocarScanner();
+        } else if (esConfirmacionExplicita) {
+            mostrarEstado(`Código "${codigoRaw.trim()}" no encontrado.`, "danger");
+            inputScanner.select();
+        }
+    }
+
+    // Filtrado en vivo + auto-agregado cuando coincide el código de barras
     inputScanner.addEventListener("input", function () {
+        clearTimeout(timerAutoScan);
         const q = this.value.trim().toLowerCase();
+
         document.querySelectorAll(".item-grilla").forEach(card => {
             const coincide = card.dataset.nombre.includes(q)
                           || card.dataset.codigo.includes(q)
                           || card.dataset.categoria.includes(q);
             card.classList.toggle("d-none", !coincide);
         });
+
+        if (!q) return;
+
+        if (mapaPorCodigo[q]) {
+            const hayCodigoMasLargo = catalogo.some(
+                p => p.codigo.toLowerCase() !== q && p.codigo.toLowerCase().startsWith(q)
+            );
+            timerAutoScan = setTimeout(() => {
+                procesarCodigoEscaneado(q, false);
+            }, hayCodigoMasLargo ? 300 : 30);
+        }
     });
 
+    // Lectores que envían Enter o Tab al terminar el escaneo
     inputScanner.addEventListener("keydown", function (e) {
-        if (e.key === "Enter") {
-            e.preventDefault();
-            const codigo = this.value.trim().toLowerCase();
-            if (!codigo) return;
-
-            const prodExacto = mapaPorCodigo[codigo];
-            if (prodExacto) {
-                agregarProducto(prodExacto);
-                this.value = "";
-                // Mostrar todas las tarjetas de nuevo
-                document.querySelectorAll(".item-grilla").forEach(c => c.classList.remove("d-none"));
+        if (e.key === "Enter" || e.key === "Tab") {
+            if (this.value.trim() !== "") {
+                e.preventDefault();
+                procesarCodigoEscaneado(this.value, true);
             }
         }
     });
 
-    // Atajos de teclado globales (F1 enfoca escáner, F2 cobra)
+    // Captura global: si escaneás cuando el cursor quedó fuera de un input, redirige al escáner
     document.addEventListener("keydown", function (e) {
         if (e.key === "F1") {
             e.preventDefault();
-            inputScanner.focus();
+            enfocarScanner();
             inputScanner.select();
-        } else if (e.key === "F2" && carrito.length > 0) {
+            return;
+        }
+        if (e.key === "F2" && carrito.length > 0) {
             e.preventDefault();
             document.getElementById("formCobrar").requestSubmit();
+            return;
+        }
+
+        const activo = document.activeElement;
+        const estaEnCampoTexto = activo && (
+            activo.tagName === "INPUT" ||
+            activo.tagName === "TEXTAREA" ||
+            activo.tagName === "SELECT"
+        );
+
+        if (!estaEnCampoTexto && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            enfocarScanner();
         }
     });
 
-    // Mostrar/ocultar calculadora de vuelto según forma de pago
+    // Al apretar Enter en "Paga con ($)", volver el foco al escáner sin enviar el cobro por accidente
+    inputPagaCon.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            enfocarScanner();
+        }
+    });
+
+    // Mostrar/ocultar calculadora de vuelto y devolver foco al escáner
     document.querySelectorAll('input[name="metodo_pago"]').forEach(radio => {
         radio.addEventListener("change", function () {
             document.getElementById("bloqueVuelto").classList.toggle("d-none", this.value !== "EFECTIVO");
+            enfocarScanner();
         });
     });
 
@@ -357,14 +442,12 @@
     document.addEventListener("DOMContentLoaded", function () {
         const params = new URLSearchParams(window.location.search);
 
-        // Si venimos de una venta recién cobrada, limpiamos el carrito guardado
         if (params.get("venta_ok") === "1") {
             carrito = [];
             localStorage.removeItem(STORAGE_KEY);
             window.history.replaceState({}, document.title, window.location.pathname);
         }
 
-        // Si hicieron clic en "Vender" desde la tabla de Productos (?codigo=...)
         const codigoUrl = params.get("codigo");
         if (codigoUrl) {
             const prod = mapaPorCodigo[codigoUrl.trim().toLowerCase()];
@@ -372,7 +455,6 @@
             window.history.replaceState({}, document.title, window.location.pathname);
         }
 
-        // Sincronizar precios/stock del carrito guardado por si cambiaron en Productos
         carrito = carrito
             .filter(item => mapaPorId[item.id] && mapaPorId[item.id].stock > 0)
             .map(item => ({
@@ -383,6 +465,7 @@
             }));
 
         guardarEstado();
+        enfocarScanner();
     });
 </script>
 {% endblock %}

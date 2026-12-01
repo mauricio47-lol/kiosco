@@ -1,6 +1,6 @@
 import uuid
 from django.db import models
-
+from django.utils import timezone
 
 class Categoria(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -102,3 +102,42 @@ class MovimientoStock(models.Model):
     def __str__(self):
         signo = "+" if self.cantidad_delta > 0 else ""
         return f"{self.producto.nombre}: {signo}{self.cantidad_delta} ({self.tipo})"
+    
+
+
+
+class MovimientoCaja(models.Model):
+    TIPOS_MOVIMIENTO = [
+        ("INGRESO", "Ingreso / Cambio inicial"),
+        ("EGRESO", "Egreso / Pago a proveedor"),
+    ]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    fecha_hora = models.DateTimeField(default=timezone.now)
+    tipo = models.CharField(max_length=10, choices=TIPOS_MOVIMIENTO)
+    concepto = models.CharField(max_length=150)
+    monto = models.DecimalField(max_digits=10, decimal_places=2)
+    sincronizado = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.get_tipo_display()} - ${self.monto} ({self.concepto})"
+
+
+class CierreCaja(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    fecha_cierre = models.DateField()
+    fecha_hora_registro = models.DateTimeField(auto_now_add=True)
+    total_efectivo_sistema = models.DecimalField(max_digits=10, decimal_places=2)
+    total_transferencia = models.DecimalField(max_digits=10, decimal_places=2)
+    total_debito = models.DecimalField(max_digits=10, decimal_places=2)
+    total_credito = models.DecimalField(max_digits=10, decimal_places=2)
+    total_ingresos_caja = models.DecimalField(max_digits=10, decimal_places=2)
+    total_egresos_caja = models.DecimalField(max_digits=10, decimal_places=2)
+    efectivo_esperado = models.DecimalField(max_digits=10, decimal_places=2)
+    efectivo_real = models.DecimalField(max_digits=10, decimal_places=2)
+    diferencia = models.DecimalField(max_digits=10, decimal_places=2)
+    observaciones = models.CharField(max_length=255, blank=True)
+    sincronizado = models.BooleanField(default=False)
+
+    def __str__(self):
+        return f"Cierre {self.fecha_cierre} (Dif: ${self.diferencia})"
