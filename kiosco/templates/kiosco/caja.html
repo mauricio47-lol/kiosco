@@ -64,7 +64,6 @@
                 <i class="bi bi-plus-lg me-1"></i> Gestionar productos
             </a>
         </div>
-
         <!-- Buscador / Lector de código de barras -->
         <div class="input-group input-group-lg mb-1">
             <span class="input-group-text text-primary border-end-0">
@@ -73,7 +72,7 @@
             <input type="text" id="inputScanner" class="form-control border-start-0 border-end-0 ps-0"
                    placeholder="Buscar producto o escanear código de barras..." autofocus autocomplete="off">
             <span class="input-group-text text-secondary small">
-                <kbd class="bg-dark border border-secondary-subtle">F1</kbd>
+                <kbd class="bg-dark text-light border border-secondary">F1</kbd>
             </span>
         </div>
         <div id="estadoScanner" class="small mb-2" style="min-height: 1.3rem;"></div>
@@ -378,6 +377,12 @@
         enfocarScanner();
     }
 
+    function eliminarProducto(id) {
+        carrito = carrito.filter(item => String(item.id) !== String(id));
+        guardarEstado();
+        enfocarScanner();
+    }
+
     function vaciarCarrito() {
         carrito = [];
         inputPagaCon.value = "";
@@ -489,7 +494,7 @@
 
         contenedor.innerHTML = carrito.map(item => `
             <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary-subtle">
-                <div class="pe-2" style="max-width: 52%;">
+                <div class="pe-2 flex-grow-1" style="min-width: 0;">
                     <div class="fw-semibold text-white small text-truncate">${item.nombre}</div>
                     <small class="text-secondary">$ ${item.precio.toFixed(2)} c/u</small>
                 </div>
@@ -500,9 +505,14 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0"
                             onclick="cambiarCantidad('${item.id}', 1)">+</button>
                 </div>
-                <div class="fw-bold text-white small text-end" style="min-width: 72px;">
+                <div class="fw-bold text-white small text-end ms-1" style="min-width: 68px;">
                     $ ${(item.precio * item.cantidad).toFixed(2)}
                 </div>
+                <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-2"
+                        title="Quitar producto del ticket"
+                        onclick="eliminarProducto('${item.id}')">
+                    <i class="bi bi-trash"></i>
+                </button>
             </div>
         `).join("");
     }
