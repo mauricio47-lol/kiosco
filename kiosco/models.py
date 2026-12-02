@@ -141,3 +141,7 @@ class CierreCaja(models.Model):
 
     def __str__(self):
         return f"Cierre {self.fecha_cierre} (Dif: ${self.diferencia})"
+
+
+# Modelo de turnos (definido en su propio archivo para no mezclarlo con lo anterior)
+from .models_turnos import Turno  # noqa: E402,F401

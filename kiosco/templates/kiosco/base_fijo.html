@@ -1,0 +1,25 @@
+{% extends "kiosco/base.html" %}
+{% comment %}
+    Misma base de siempre, pero con la barra lateral fija: el scroll de la derecha
+    no la mueve. Usa el bloque extra_head de base.html, así base.html no se toca.
+    Para sumar más cosas al <head> desde una página hija, usar el bloque head_extra.
+{% endcomment %}
+
+{% block extra_head %}
+<style>
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        height: 100vh;
+        min-height: 0;
+        overflow-y: auto;
+        z-index: 100;
+    }
+    main {
+        margin-left: 240px;
+        min-width: 0;
+    }
+</style>
+{% block head_extra %}{% endblock %}
+{% endblock %}
