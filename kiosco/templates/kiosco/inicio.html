@@ -54,7 +54,7 @@
                 Realizaste <strong class="text-white">{{ cantidad_cobradas }}</strong> ventas
                 (efectivo: <span class="text-success fw-semibold">$ {{ total_efectivo }}</span> ·
                 digital: <span class="text-info fw-semibold">$ {{ total_digital }}</span>),
-                con una ganancia estimada de <strong class="text-warning">$ {{ ganancia_estimada }}</strong>.
+                con una ganancia estimada de <strong class="text-warning">$ {{ ganancia_estimada|floatformat:2 }}</strong>.
             </p>
 
             <span class="badge bg-dark border border-secondary-subtle text-secondary font-monospace">

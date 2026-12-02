@@ -62,7 +62,7 @@
         <div class="col-6 col-xl-3">
             <div class="rounded p-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
                 <div class="text-secondary small fw-semibold text-uppercase">Ganancia</div>
-                <div class="h4 fw-bold text-warning mb-1">$ {{ ganancia }}</div>
+                <div class="h4 fw-bold text-warning mb-1">$ {{ ganancia|floatformat:2 }}</div>
                 <small class="text-secondary">Venta menos precio de costo</small>
             </div>
         </div>
