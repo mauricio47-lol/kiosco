@@ -3,3 +3,5 @@ venv/
 .db.sqlite3
 __pycache__/db.sqlite3
 .pyc
+db.sqlite3
+.bat
