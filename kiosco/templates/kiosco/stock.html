@@ -19,25 +19,45 @@
     </div>
 </div>
 
-<!-- Barra de búsqueda -->
-<form method="get" class="mb-3">
-    <div class="input-group">
-        <span class="input-group-text border-end-0 text-secondary">
-            <i class="bi bi-search"></i>
-        </span>
-        <input type="text" name="q" value="{{ query }}"
-               class="form-control border-start-0 ps-0"
-               placeholder="Buscar por nombre, código de barras o categoría...">
-        {% if query %}
-            <a href="{% url 'kiosco:stock' %}" class="btn btn-outline-secondary">Limpiar</a>
-        {% endif %}
+<!-- Filtros en vivo: se aplican al escribir o al tocar cada control -->
+<div class="panel-oscuro p-3 mb-3">
+    <div class="row g-2 align-items-center">
+        <div class="col-12 col-lg-5">
+            <div class="input-group">
+                <span class="input-group-text border-end-0 text-secondary">
+                    <i class="bi bi-search"></i>
+                </span>
+                <input type="text" id="filtroBusqueda" value="{{ query }}" autocomplete="off"
+                       class="form-control border-start-0 ps-0"
+                       placeholder="Buscar por nombre, código de barras o categoría...">
+            </div>
+        </div>
+        <div class="col-12 col-md-6 col-lg-3">
+            <select id="filtroCategoria" class="form-select">
+                <option value="">Todas las categorías</option>
+                {% for c in categorias %}
+                    <option value="{{ c.id }}">{{ c.nombre }}</option>
+                {% endfor %}
+                <option value="__sin">Sin categoría</option>
+            </select>
+        </div>
+        <div class="col-auto">
+            <input type="checkbox" class="btn-check" id="filtroBajo" autocomplete="off" {% if solo_alerta %}checked{% endif %}>
+            <label class="btn btn-outline-warning" for="filtroBajo"><i class="bi bi-exclamation-triangle me-1"></i> Stock bajo</label>
+        </div>
+        <div class="col-auto">
+            <button type="button" id="btnLimpiarProductos" class="btn btn-outline-secondary d-none">
+                <i class="bi bi-x-lg me-1"></i> Limpiar filtros
+            </button>
+        </div>
+        <div class="col text-end small text-secondary" id="contadorProductos"></div>
     </div>
-</form>
+</div>
 
 <!-- Tabla principal -->
 <div class="panel-oscuro p-0 overflow-hidden">
     <div class="table-responsive">
-        <table class="table table-hover table-kiosco align-middle mb-0">
+        <table class="table table-hover table-kiosco align-middle mb-0" id="tablaProductos">
             <thead class="text-secondary small border-bottom border-secondary-subtle">
                 <tr>
                     <th class="ps-3 py-3">Nombre</th>
@@ -50,7 +70,12 @@
             </thead>
             <tbody>
                 {% for p in productos %}
-                <tr>
+                <tr class="fila-producto"
+                    data-nombre="{{ p.nombre }}"
+                    data-codigo="{{ p.codigo_barras }}"
+                    data-categoria-nombre="{{ p.categoria.nombre|default:'' }}"
+                    data-categoria-id="{{ p.categoria.id|default:'' }}"
+                    data-bajo="{% if p.stock_actual <= p.stock_minimo %}1{% else %}0{% endif %}">
                     <td class="ps-3 py-3">
                         <div class="fw-semibold text-white">{{ p.nombre }}</div>
                         <small class="text-secondary">{{ p.categoria.nombre|default:"Sin categoría" }}</small>
@@ -124,6 +149,9 @@
                     </td>
                 </tr>
                 {% endfor %}
+                <tr id="filaSinResultados" class="d-none">
+                    <td colspan="6" class="text-center text-secondary py-5">No hay productos con los filtros actuales.</td>
+                </tr>
             </tbody>
         </table>
     </div>
@@ -297,6 +325,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include "kiosco/_buscador_js.html" %}
 <script>
     document.addEventListener("DOMContentLoaded", function () {
         // --- 1. Lógica para el Modal de Nuevo Producto ---
@@ -377,5 +406,71 @@
         editGanancia.addEventListener("input", actualizarEditarDesdeGanancia);
         editVenta.addEventListener("input", actualizarEditarDesdeVenta);
     });
+</script>
+
+<script>
+// --- 3. Filtros en vivo de Productos (texto + categoria + stock bajo) ---
+(function () {
+    var B = window.Buscador;
+    var tbody = document.querySelector('#tablaProductos tbody');
+    var sinRes = document.getElementById('filaSinResultados');
+    var inpQ = document.getElementById('filtroBusqueda');
+    var selCat = document.getElementById('filtroCategoria');
+    var chkBajo = document.getElementById('filtroBajo');
+    var btnLimpiar = document.getElementById('btnLimpiarProductos');
+    var contador = document.getElementById('contadorProductos');
+
+    var datos = Array.prototype.map.call(tbody.querySelectorAll('tr.fila-producto'), function (tr, i) {
+        return {
+            tr: tr,
+            idx: i,
+            campos: {
+                nombre: B.normalizar(tr.dataset.nombre),
+                codigo: B.normalizar(tr.dataset.codigo),
+                categoria: B.normalizar(tr.dataset.categoriaNombre)
+            }
+        };
+    });
+
+    function aplicar() {
+        var cat = selCat.value;
+        var bajo = chkBajo.checked;
+        var base = datos.filter(function (d) {
+            var okCat = !cat || (cat === '__sin' ? d.tr.dataset.categoriaId === '' : d.tr.dataset.categoriaId === cat);
+            var okBajo = !bajo || d.tr.dataset.bajo === '1';
+            return okCat && okBajo;
+        });
+        var enBase = new Set(base);
+        var res = B.evaluar(inpQ.value, base, function (d) { return d.campos; });
+        var visibles = res.filter(function (r) { return r.visible; });
+        visibles.sort(function (a, b) { return (b.score - a.score) || (a.el.idx - b.el.idx); });
+
+        datos.forEach(function (d) { d.tr.classList.add('d-none'); });
+        visibles.forEach(function (r) {
+            r.el.tr.classList.remove('d-none');
+            tbody.appendChild(r.el.tr);
+        });
+        tbody.appendChild(sinRes);
+        sinRes.classList.toggle('d-none', visibles.length > 0);
+
+        contador.textContent = visibles.length + ' de ' + datos.length + ' producto' + (datos.length === 1 ? '' : 's');
+        var hay = inpQ.value.trim() || cat || bajo;
+        btnLimpiar.classList.toggle('d-none', !hay);
+    }
+
+    inpQ.addEventListener('input', aplicar);
+    selCat.addEventListener('change', aplicar);
+    chkBajo.addEventListener('change', aplicar);
+    btnLimpiar.addEventListener('click', function () {
+        inpQ.value = '';
+        selCat.value = '';
+        chkBajo.checked = false;
+        if (location.search) history.replaceState(null, '', location.pathname);
+        aplicar();
+        inpQ.focus();
+    });
+
+    aplicar();
+})();
 </script>
 {% endblock %}

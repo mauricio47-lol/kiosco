@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_turnos
+from . import views, views_turnos, views_ventas
 
 app_name = "kiosco"
 
@@ -11,8 +11,9 @@ urlpatterns = [
     path("productos/editar/<uuid:producto_id>/", views.editar_producto, name="editar_producto"),
     path("productos/baja/<uuid:producto_id>/", views.bajar_producto, name="bajar_producto"),
     path("productos/categoria/nueva/", views.crear_categoria, name="crear_categoria"),
-    path("ventas/", views.vista_ventas, name="ventas"),
-    path("ventas/anular/<uuid:venta_id>/", views.anular_venta, name="anular_venta"),
+    path("ventas/", views_ventas.vista_ventas, name="ventas"),
+    path("ventas/anular/<uuid:venta_id>/", views_ventas.anular_venta, name="anular_venta"),
+    path("ventas/editar/<uuid:venta_id>/", views_ventas.editar_venta, name="editar_venta"),
     path("cierre/", views_turnos.vista_caja_turnos, name="cierre"),
     path("cierre/abrir/", views_turnos.abrir_turno, name="abrir_turno"),
     path("cierre/cerrar/", views_turnos.cerrar_turno, name="cerrar_turno"),

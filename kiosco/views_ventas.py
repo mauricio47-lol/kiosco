@@ -219,3 +219,35 @@ def editar_venta(request, venta_id):
 
     messages.success(request, 'Venta actualizada correctamente.')
     return redirect(destino)
+
+
+@require_POST
+def anular_venta(request, venta_id):
+    """Anula la venta y devuelve el stock. Vuelve a la pagina con los mismos filtros (next)."""
+    venta = get_object_or_404(Venta, pk=venta_id)
+    destino = _destino(request)
+
+    if venta.estado == 'ANULADA':
+        messages.warning(request, 'Esta venta ya se encontraba anulada.')
+        return redirect(destino)
+
+    with transaction.atomic():
+        detalles = DetalleVenta.objects.filter(venta=venta).select_related('producto')
+        for detalle in detalles:
+            Producto.objects.filter(pk=detalle.producto_id).update(
+                stock_actual=F('stock_actual') + detalle.cantidad,
+                updated_at=timezone.now(),
+            )
+            MovimientoStock.objects.create(
+                producto=detalle.producto,
+                tipo='INGRESO',
+                cantidad_delta=detalle.cantidad,
+                observacion='Devolucion por anulacion Venta #' + str(venta.id)[:8],
+            )
+
+        venta.estado = 'ANULADA'
+        venta.sincronizado = False
+        venta.save(update_fields=['estado', 'sincronizado'])
+
+    messages.info(request, 'Venta #' + str(venta.id)[:8] + ' anulada y stock restaurado.')
+    return redirect(destino)

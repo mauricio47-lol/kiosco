@@ -68,6 +68,7 @@
                         <form method='post' action='{% url "kiosco:anular_venta" v.id %}'
                               onsubmit='return confirm("¿Anular esta venta? Se devolverá el stock de todos sus productos.");'>
                             {% csrf_token %}
+                            <input type='hidden' name='next' class='js-next'>
                             <button type='submit' class='btn btn-sm btn-outline-danger' title='Anular venta'>
                                 <i class='bi bi-x-circle'></i> Anular
                             </button>
