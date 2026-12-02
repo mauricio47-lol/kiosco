@@ -1,0 +1,470 @@
+{% extends "kiosco/base.html" %}
+
+{% block extra_head %}
+<style>
+    .card-producto {
+        background-color: #1e2631;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 0.9rem;
+        cursor: pointer;
+        transition: all 0.12s ease;
+        user-select: none;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .card-producto:hover:not(.sin-stock) {
+        border-color: #3b82f6;
+        background-color: #243040;
+        transform: translateY(-1px);
+    }
+    .card-producto.sin-stock {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+    .ticket-lista {
+        max-height: 360px;
+        overflow-y: auto;
+    }
+    .metodo-btn {
+        font-size: 0.82rem;
+        padding: 0.45rem 0.25rem;
+    }
+</style>
+{% endblock %}
+{% block content %}
+<div class="row g-4">
+    <!-- Columna izquierda: Escáner y grilla de productos -->
+    <div class="col-lg-8">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h1 class="h4 fw-bold text-white mb-0">Nueva Venta</h1>
+                <small class="text-secondary">Escaneá el código de barras o hacé clic en un producto</small>
+            </div>
+            <a href="{% url 'kiosco:stock' %}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-plus-lg me-1"></i> Gestionar productos
+            </a>
+        </div>
+
+        <!-- Buscador / Lector de código de barras -->
+        <div class="input-group input-group-lg mb-1">
+            <span class="input-group-text text-primary border-end-0">
+                <i class="bi bi-upc-scan"></i>
+            </span>
+            <input type="text" id="inputScanner" class="form-control border-start-0 border-end-0 ps-0"
+                   placeholder="Buscar producto o escanear código de barras..." autofocus autocomplete="off">
+            <span class="input-group-text text-secondary small">
+                <kbd class="bg-dark border border-secondary-subtle">F1</kbd>
+            </span>
+        </div>
+        <div id="estadoScanner" class="small mb-2" style="min-height: 1.3rem;"></div>
+
+        <!-- Grilla de productos -->
+        <div class="row g-2" id="grillaProductos">
+            {% for p in productos %}
+            <div class="col-6 col-md-4 col-xl-3 item-grilla"
+                 data-nombre="{{ p.nombre|lower }}"
+                 data-codigo="{{ p.codigo_barras|lower }}"
+                 data-categoria="{{ p.categoria.nombre|default:'general'|lower }}">
+                <div class="card-producto {% if p.stock_actual == 0 %}sin-stock{% endif %}"
+                     onclick="agregarPorId('{{ p.id }}')">
+                    <div class="mb-2">
+                        <div class="fw-semibold text-white lh-sm mb-1">{{ p.nombre }}</div>
+                        <small class="text-secondary d-block font-monospace" style="font-size: 0.72rem;">
+                            {{ p.codigo_barras }}
+                        </small>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-end pt-2 border-top border-secondary-subtle">
+                        <small class="{% if p.stock_actual == 0 %}text-danger{% elif p.stock_actual <= p.stock_minimo %}text-warning{% else %}text-success{% endif %} fw-medium">
+                            Disp. {{ p.stock_actual }}
+                        </small>
+                        <span class="fw-bold text-white">$ {{ p.precio_venta }}</span>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <div class="col-12">
+                <div class="panel-oscuro p-5 text-center text-secondary">
+                    No tenés productos cargados todavía. Andá a <strong>Productos</strong> para dar de alta tu catálogo.
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+
+    <!-- Columna derecha: Ticket y Cobro -->
+    <div class="col-lg-4">
+        <div class="panel-oscuro p-3 d-flex flex-column justify-content-between" style="min-height: 540px;">
+            <div>
+                <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom border-secondary-subtle">
+                    <h2 class="h6 fw-bold text-white mb-0">
+                        <i class="bi bi-receipt me-1 text-primary"></i> Ticket actual
+                    </h2>
+                    <button type="button" id="btnVaciar" class="btn btn-sm btn-link text-danger text-decoration-none p-0 d-none"
+                            onclick="vaciarCarrito()">
+                        Vaciar
+                    </button>
+                </div>
+
+                <!-- Lista de ítems agregados -->
+                <div id="contenedorTicket" class="ticket-lista">
+                    <div class="text-center text-secondary py-5" id="ticketVacio">
+                        <i class="bi bi-cart3 fs-2 d-block mb-2 opacity-50"></i>
+                        Sin productos en el ticket
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pie del ticket: Medio de pago, Vuelto y Total -->
+            <form method="post" id="formCobrar" class="pt-3 border-top border-secondary-subtle mt-3">
+                {% csrf_token %}
+                <input type="hidden" name="carrito_json" id="carrito_json">
+
+                <!-- Selector de medio de pago -->
+                <label class="form-label small text-secondary mb-1">Forma de pago</label>
+                <div class="btn-group w-100 mb-3" role="group">
+                    <input type="radio" class="btn-check" name="metodo_pago" id="pago_efectivo" value="EFECTIVO" checked>
+                    <label class="btn btn-outline-secondary metodo-btn" for="pago_efectivo">Efectivo</label>
+
+                    <input type="radio" class="btn-check" name="metodo_pago" id="pago_transf" value="TRANSFERENCIA">
+                    <label class="btn btn-outline-secondary metodo-btn" for="pago_transf">Transf.</label>
+
+                    <input type="radio" class="btn-check" name="metodo_pago" id="pago_debito" value="DEBITO">
+                    <label class="btn btn-outline-secondary metodo-btn" for="pago_debito">Débito</label>
+
+                    <input type="radio" class="btn-check" name="metodo_pago" id="pago_credito" value="CREDITO">
+                    <label class="btn btn-outline-secondary metodo-btn" for="pago_credito">Crédito</label>
+                </div>
+
+                <!-- Calculadora rápida de vuelto (visible solo en Efectivo) -->
+                <div id="bloqueVuelto" class="row g-2 align-items-center mb-3 p-2 rounded" style="background-color: #1b222c;">
+                    <div class="col-6">
+                        <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;">Paga con ($)</label>
+                        <input type="number" id="inputPagaCon" class="form-control form-control-sm" placeholder="0" min="0" step="100">
+                    </div>
+                    <div class="col-6 text-end">
+                        <div class="text-secondary" style="font-size: 0.72rem;">Vuelto</div>
+                        <div class="fw-bold text-info fs-6" id="textoVuelto">$ 0.00</div>
+                    </div>
+                </div>
+
+                <!-- Total general -->
+                <div class="d-flex justify-content-between align-items-baseline mb-3">
+                    <span class="text-secondary fw-semibold">TOTAL</span>
+                    <span class="h2 fw-bold text-white mb-0" id="textoTotal">$ 0.00</span>
+                </div>
+
+                <button type="submit" id="btnCobrar" class="btn btn-success btn-lg w-100 fw-bold" disabled>
+                    <i class="bi bi-check-circle me-1"></i> Cobrar (F2)
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Catálogo serializado de forma segura por Django -->
+{{ catalogo_json|json_script:"catalogo-data" }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    const catalogo = JSON.parse(document.getElementById("catalogo-data").textContent);
+    const mapaPorId = Object.fromEntries(catalogo.map(p => [p.id, p]));
+    const mapaPorCodigo = Object.fromEntries(catalogo.map(p => [p.codigo.toLowerCase(), p]));
+
+    const STORAGE_KEY = "gestor_kiosco_carrito";
+    let carrito = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    let timerAutoScan = null;
+    let timerMensaje = null;
+
+    const inputScanner = document.getElementById("inputScanner");
+    const estadoScanner = document.getElementById("estadoScanner");
+    const inputPagaCon = document.getElementById("inputPagaCon");
+    const textoVuelto = document.getElementById("textoVuelto");
+    const textoTotal = document.getElementById("textoTotal");
+    const btnCobrar = document.getElementById("btnCobrar");
+    const btnVaciar = document.getElementById("btnVaciar");
+
+    function enfocarScanner() {
+        inputScanner.focus();
+    }
+
+    function mostrarEstado(texto, tipo = "success") {
+        clearTimeout(timerMensaje);
+        const clases = {
+            success: "text-success fw-medium",
+            danger: "text-danger fw-medium",
+            warning: "text-warning fw-medium"
+        };
+        estadoScanner.className = `small mb-2 ${clases[tipo] || "text-secondary"}`;
+        estadoScanner.textContent = texto;
+        timerMensaje = setTimeout(() => {
+            estadoScanner.textContent = "";
+        }, 2800);
+    }
+
+    function resetearFiltroGrilla() {
+        document.querySelectorAll(".item-grilla").forEach(c => c.classList.remove("d-none"));
+    }
+
+    function guardarEstado() {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(carrito));
+        renderizarTicket();
+    }
+
+    function agregarProducto(prod) {
+        if (!prod) return false;
+
+        if (prod.stock <= 0) {
+            mostrarEstado(`Sin stock disponible de "${prod.nombre}".`, "danger");
+            return false;
+        }
+
+        const existente = carrito.find(item => item.id === prod.id);
+        if (existente) {
+            if (existente.cantidad >= prod.stock) {
+                mostrarEstado(`Stock máximo alcanzado para "${prod.nombre}" (${prod.stock} u.).`, "warning");
+                return false;
+            }
+            existente.cantidad += 1;
+        } else {
+            carrito.push({
+                id: prod.id,
+                nombre: prod.nombre,
+                precio: prod.precio,
+                cantidad: 1
+            });
+        }
+
+        guardarEstado();
+        mostrarEstado(`+1 ${prod.nombre} ($ ${prod.precio.toFixed(2)})`, "success");
+        return true;
+    }
+
+    function agregarPorId(id) {
+        agregarProducto(mapaPorId[id]);
+        enfocarScanner();
+    }
+
+    function cambiarCantidad(id, delta) {
+        const idx = carrito.findIndex(item => item.id === id);
+        if (idx === -1) return;
+
+        const prod = mapaPorId[id];
+        const nuevaCant = carrito[idx].cantidad + delta;
+
+        if (nuevaCant <= 0) {
+            carrito.splice(idx, 1);
+        } else if (prod && nuevaCant > prod.stock) {
+            mostrarEstado(`Stock máximo alcanzado (${prod.stock} u.).`, "warning");
+            enfocarScanner();
+            return;
+        } else {
+            carrito[idx].cantidad = nuevaCant;
+        }
+        guardarEstado();
+        enfocarScanner();
+    }
+
+    function vaciarCarrito() {
+        carrito = [];
+        inputPagaCon.value = "";
+        guardarEstado();
+        enfocarScanner();
+    }
+
+    function calcularTotal() {
+        return carrito.reduce((acc, item) => acc + (item.precio * item.cantidad), 0);
+    }
+
+    function actualizarVuelto() {
+        const total = calcularTotal();
+        const pagaCon = parseFloat(inputPagaCon.value) || 0;
+        const vuelto = pagaCon - total;
+        if (pagaCon > 0 && vuelto >= 0) {
+            textoVuelto.textContent = `$ ${vuelto.toFixed(2)}`;
+            textoVuelto.className = "fw-bold text-info fs-6";
+        } else if (pagaCon > 0 && vuelto < 0) {
+            textoVuelto.textContent = `Faltan $ ${Math.abs(vuelto).toFixed(2)}`;
+            textoVuelto.className = "fw-bold text-danger fs-6";
+        } else {
+            textoVuelto.textContent = "$ 0.00";
+            textoVuelto.className = "fw-bold text-info fs-6";
+        }
+    }
+
+    function renderizarTicket() {
+        const contenedor = document.getElementById("contenedorTicket");
+        const total = calcularTotal();
+
+        textoTotal.textContent = `$ ${total.toFixed(2)}`;
+        btnCobrar.disabled = carrito.length === 0;
+        btnVaciar.classList.toggle("d-none", carrito.length === 0);
+        actualizarVuelto();
+
+        if (carrito.length === 0) {
+            contenedor.innerHTML = `
+                <div class="text-center text-secondary py-5">
+                    <i class="bi bi-cart3 fs-2 d-block mb-2 opacity-50"></i>
+                    Sin productos en el ticket
+                </div>`;
+            return;
+        }
+
+        contenedor.innerHTML = carrito.map(item => `
+            <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary-subtle">
+                <div class="pe-2" style="max-width: 52%;">
+                    <div class="fw-semibold text-white small text-truncate">${item.nombre}</div>
+                    <small class="text-secondary">$ ${item.precio.toFixed(2)} c/u</small>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0"
+                            onclick="cambiarCantidad('${item.id}', -1)">−</button>
+                    <span class="fw-bold text-white px-1 small">${item.cantidad}</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0"
+                            onclick="cambiarCantidad('${item.id}', 1)">+</button>
+                </div>
+                <div class="fw-bold text-white small text-end" style="min-width: 72px;">
+                    $ ${(item.precio * item.cantidad).toFixed(2)}
+                </div>
+            </div>
+        `).join("");
+    }
+
+    function procesarCodigoEscaneado(codigoRaw, esConfirmacionExplicita = false) {
+        clearTimeout(timerAutoScan);
+        const codigo = codigoRaw.trim().toLowerCase();
+        if (!codigo) return;
+
+        const prodExacto = mapaPorCodigo[codigo];
+        if (prodExacto) {
+            agregarProducto(prodExacto);
+            inputScanner.value = "";
+            resetearFiltroGrilla();
+            enfocarScanner();
+        } else if (esConfirmacionExplicita) {
+            mostrarEstado(`Código "${codigoRaw.trim()}" no encontrado.`, "danger");
+            inputScanner.select();
+        }
+    }
+
+    // Filtrado en vivo + auto-agregado cuando coincide el código de barras
+    inputScanner.addEventListener("input", function () {
+        clearTimeout(timerAutoScan);
+        const q = this.value.trim().toLowerCase();
+
+        document.querySelectorAll(".item-grilla").forEach(card => {
+            const coincide = card.dataset.nombre.includes(q)
+                          || card.dataset.codigo.includes(q)
+                          || card.dataset.categoria.includes(q);
+            card.classList.toggle("d-none", !coincide);
+        });
+
+        if (!q) return;
+
+        if (mapaPorCodigo[q]) {
+            const hayCodigoMasLargo = catalogo.some(
+                p => p.codigo.toLowerCase() !== q && p.codigo.toLowerCase().startsWith(q)
+            );
+            timerAutoScan = setTimeout(() => {
+                procesarCodigoEscaneado(q, false);
+            }, hayCodigoMasLargo ? 300 : 30);
+        }
+    });
+
+    // Lectores que envían Enter o Tab al terminar el escaneo
+    inputScanner.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === "Tab") {
+            if (this.value.trim() !== "") {
+                e.preventDefault();
+                procesarCodigoEscaneado(this.value, true);
+            }
+        }
+    });
+
+    // Captura global: si escaneás cuando el cursor quedó fuera de un input, redirige al escáner
+    document.addEventListener("keydown", function (e) {
+        if (e.key === "F1") {
+            e.preventDefault();
+            enfocarScanner();
+            inputScanner.select();
+            return;
+        }
+        if (e.key === "F2" && carrito.length > 0) {
+            e.preventDefault();
+            document.getElementById("formCobrar").requestSubmit();
+            return;
+        }
+
+        const activo = document.activeElement;
+        const estaEnCampoTexto = activo && (
+            activo.tagName === "INPUT" ||
+            activo.tagName === "TEXTAREA" ||
+            activo.tagName === "SELECT"
+        );
+
+        if (!estaEnCampoTexto && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            enfocarScanner();
+        }
+    });
+
+    // Al apretar Enter en "Paga con ($)", volver el foco al escáner sin enviar el cobro por accidente
+    inputPagaCon.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            enfocarScanner();
+        }
+    });
+
+    // Mostrar/ocultar calculadora de vuelto y devolver foco al escáner
+    document.querySelectorAll('input[name="metodo_pago"]').forEach(radio => {
+        radio.addEventListener("change", function () {
+            document.getElementById("bloqueVuelto").classList.toggle("d-none", this.value !== "EFECTIVO");
+            enfocarScanner();
+        });
+    });
+
+    inputPagaCon.addEventListener("input", actualizarVuelto);
+
+    // Empaquetar carrito antes de enviar el POST
+    document.getElementById("formCobrar").addEventListener("submit", function (e) {
+        if (carrito.length === 0) {
+            e.preventDefault();
+            return;
+        }
+        document.getElementById("carrito_json").value = JSON.stringify(carrito);
+    });
+
+    // Inicialización al cargar la página
+    document.addEventListener("DOMContentLoaded", function () {
+        const params = new URLSearchParams(window.location.search);
+
+        if (params.get("venta_ok") === "1") {
+            carrito = [];
+            localStorage.removeItem(STORAGE_KEY);
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+
+        const codigoUrl = params.get("codigo");
+        if (codigoUrl) {
+            const prod = mapaPorCodigo[codigoUrl.trim().toLowerCase()];
+            if (prod) agregarProducto(prod);
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+
+        carrito = carrito
+            .filter(item => mapaPorId[item.id] && mapaPorId[item.id].stock > 0)
+            .map(item => ({
+                ...item,
+                nombre: mapaPorId[item.id].nombre,
+                precio: mapaPorId[item.id].precio,
+                cantidad: Math.min(item.cantidad, mapaPorId[item.id].stock)
+            }));
+
+        guardarEstado();
+        enfocarScanner();
+    });
+</script>
+{% endblock %}
