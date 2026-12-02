@@ -1,0 +1,64 @@
+{% comment %}
+    Buscador con ranking de relevancia (compartido por Nueva venta y Productos).
+    - Ignora mayusculas y tildes.
+    - Cada palabra buscada tiene que aparecer en el producto.
+    - Primero van los que EMPIEZAN con lo escrito, despues los que tienen una palabra que empieza igual,
+      y al final los que lo tienen en el medio de una palabra (ej: 'tita' dentro de 'galletitas').
+    - Si hay coincidencias fuertes, las debiles (en el medio de una palabra) se ocultan.
+{% endcomment %}
+<script>
+window.Buscador = (function () {
+    function normalizar(texto) {
+        return String(texto || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function puntuarToken(token, c) {
+        var palabras = c.nombre.split(' ');
+        if (c.nombre === token) return 300;
+        if (c.codigo === token) return 250;
+        if (c.nombre.indexOf(token) === 0) return 200;
+        if (palabras.indexOf(token) !== -1) return 150;
+        if (c.codigo.indexOf(token) === 0) return 120;
+        if (palabras.some(function (w) { return w.indexOf(token) === 0; })) return 100;
+        if (c.codigo.indexOf(token) !== -1) return 30;
+        if (c.categoria.split(' ').some(function (w) { return w.indexOf(token) === 0; })) return 10;
+        if (c.nombre.indexOf(token) !== -1) return 5;
+        return -1;
+    }
+
+    // getCampos(el) devuelve {nombre, codigo, categoria} ya normalizados
+    function evaluar(consulta, elementos, getCampos) {
+        var tokens = normalizar(consulta).split(' ').filter(Boolean);
+        if (!tokens.length) {
+            return elementos.map(function (el) { return { el: el, score: 0, visible: true }; });
+        }
+        var res = elementos.map(function (el) {
+            var c = getCampos(el);
+            var total = 0, debil = false, ok = true;
+            for (var i = 0; i < tokens.length; i++) {
+                var s = puntuarToken(tokens[i], c);
+                if (s < 0) { ok = false; break; }
+                if (s <= 5) debil = true;
+                total += s;
+            }
+            return { el: el, score: ok ? total : -1, debil: debil };
+        });
+        var hayFuertes = res.some(function (r) { return r.score >= 0 && !r.debil; });
+        res.forEach(function (r) {
+            r.visible = r.score >= 0 && (!hayFuertes || !r.debil);
+        });
+        return res;
+    }
+
+    function ordenar(res) {
+        return res.slice().sort(function (a, b) { return b.score - a.score; });
+    }
+
+    return { normalizar: normalizar, evaluar: evaluar, ordenar: ordenar };
+})();
+</script>
