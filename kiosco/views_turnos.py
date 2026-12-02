@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .models import DetalleVenta, Venta
 from .models_turnos import Turno
@@ -25,18 +25,23 @@ def _monto(raw):
     return valor
 
 
-def _resumen_turno(turno):
-    """Ventas cobradas entre la apertura y el cierre (o ahora, si sigue abierto).
-
-    Efectivo = ventas en efectivo. Transferencias = todo lo que no es efectivo
-    (transferencia, débito y crédito).
-    """
+def _ventas_del_turno(turno):
+    """Ventas cobradas entre la apertura y el cierre (o ahora, si sigue abierto)."""
     fin = turno.cerrado_en or timezone.now()
-    ventas = Venta.objects.filter(
+    return Venta.objects.filter(
         estado="COBRADA",
         fecha_hora__gte=turno.abierto_en,
         fecha_hora__lte=fin,
     )
+
+
+def _resumen_turno(turno):
+    """Totales del turno.
+
+    Efectivo = ventas en efectivo. Transferencias = todo lo que no es efectivo
+    (transferencia, débito y crédito).
+    """
+    ventas = _ventas_del_turno(turno)
     totales = ventas.aggregate(
         efectivo=Sum("total", filter=Q(metodo_pago="EFECTIVO")),
         transferencias=Sum("total", filter=~Q(metodo_pago="EFECTIVO")),
@@ -70,7 +75,9 @@ def vista_caja_turnos(request):
 
     ahora = timezone.localtime()
     inicio_hoy = ahora.replace(hour=0, minute=0, second=0, microsecond=0)
-    rango = request.GET.get("rango", "hoy")
+
+    # Por defecto se muestran todos los turnos; el filtro por período es opcional.
+    rango = request.GET.get("rango", "todos")
     historial = Turno.objects.all()
     if rango == "hoy":
         historial = historial.filter(Q(abierto_en__gte=inicio_hoy) | Q(estado="ABIERTO"))
@@ -96,7 +103,7 @@ def vista_caja_turnos(request):
         "turno": turno,
         "ultimo": ultimo,
         "cambio_anterior": cambio_anterior,
-        "turnos": historial[:50],
+        "turnos": historial,
         "rango": rango,
         "nombres": Turno.NOMBRES,
         "turno_sugerido": turno_sugerido,
@@ -105,6 +112,20 @@ def vista_caja_turnos(request):
         contexto.update(_resumen_turno(turno))
 
     return render(request, "kiosco/caja_turnos.html", contexto)
+
+
+@require_GET
+def detalle_turno(request, turno_id):
+    """Fragmento HTML con los productos vendidos durante un turno (se carga en un modal)."""
+    turno = get_object_or_404(Turno, pk=turno_id)
+    ventas = _ventas_del_turno(turno)
+    items = (
+        DetalleVenta.objects.filter(venta__in=ventas)
+        .select_related("venta", "producto")
+        .order_by("venta__fecha_hora")
+    )
+    contexto = {"turno": turno, "items": items, **_resumen_turno(turno)}
+    return render(request, "kiosco/_turno_detalle.html", contexto)
 
 
 @require_POST

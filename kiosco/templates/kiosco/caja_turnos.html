@@ -98,10 +98,10 @@
         </div>
         <form method="get">
             <select name="rango" class="form-select form-select-sm" onchange="this.form.submit()">
+                <option value="todos" {% if rango == "todos" %}selected{% endif %}>Todos</option>
                 <option value="hoy" {% if rango == "hoy" %}selected{% endif %}>Hoy</option>
                 <option value="semana" {% if rango == "semana" %}selected{% endif %}>Últimos 7 días</option>
                 <option value="mes" {% if rango == "mes" %}selected{% endif %}>Últimos 30 días</option>
-                <option value="todos" {% if rango == "todos" %}selected{% endif %}>Todos</option>
             </select>
         </form>
     </div>
@@ -116,6 +116,7 @@
                     <th class="text-end">Contado</th>
                     <th class="text-end">Diferencia</th>
                     <th>Observación</th>
+                    <th class="text-end pe-4">Acciones</th>
                 </tr>
             </thead>
             <tbody>
@@ -149,16 +150,36 @@
                     </td>
                     {% endif %}
                     <td class="text-secondary small">{{ t.observaciones|default:"—" }}</td>
+                    <td class="text-end pe-4">
+                        <button type="button" class="btn btn-sm btn-outline-primary btn-detalle"
+                                data-url="{% url 'kiosco:detalle_turno' t.id %}"
+                                data-titulo="{{ t.get_nombre_display }} · {{ t.abierto_en|date:'d/m/Y H:i' }}">
+                            <i class="bi bi-eye me-1"></i> Detalle
+                        </button>
+                    </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="7" class="text-center text-secondary py-4 small">
+                    <td colspan="8" class="text-center text-secondary py-4 small">
                         No hay turnos en este período.
                     </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
+    </div>
+</div>
+
+<!-- Modal: detalle de un turno (el contenido se carga al hacer clic en Detalle) -->
+<div class="modal fade" id="modalDetalle" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="detalleTitulo">Detalle del turno</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="detalleCuerpo"></div>
+        </div>
     </div>
 </div>
 
@@ -269,6 +290,32 @@
 {% endblock %}
 
 {% block extra_js %}
+<script>
+    // Detalle de turno: carga la lista de productos vendidos en el modal
+    document.addEventListener("DOMContentLoaded", function () {
+        const modalEl = document.getElementById("modalDetalle");
+        const titulo = document.getElementById("detalleTitulo");
+        const cuerpo = document.getElementById("detalleCuerpo");
+
+        document.querySelectorAll(".btn-detalle").forEach(function (btn) {
+            btn.addEventListener("click", async function () {
+                titulo.textContent = "Detalle · " + btn.dataset.titulo;
+                cuerpo.innerHTML = '<div class="text-center text-secondary py-4">Cargando...</div>';
+                bootstrap.Modal.getOrCreateInstance(modalEl).show();
+                try {
+                    const resp = await fetch(btn.dataset.url, {
+                        headers: { "X-Requested-With": "XMLHttpRequest" }
+                    });
+                    if (!resp.ok) throw new Error("HTTP " + resp.status);
+                    cuerpo.innerHTML = await resp.text();
+                } catch (e) {
+                    cuerpo.innerHTML = '<div class="text-danger py-3">No se pudo cargar el detalle del turno.</div>';
+                }
+            });
+        });
+    });
+</script>
+
 {% if turno %}
 <script>
     document.addEventListener("DOMContentLoaded", function () {
