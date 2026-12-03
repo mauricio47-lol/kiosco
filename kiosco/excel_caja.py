@@ -1,0 +1,293 @@
+"""Control de caja automático por turno (una pestaña por turno).
+
+Variable de entorno (si está vacía, la escritura se omite silenciosamente):
+    RUTA_EXCEL_CAJA  ruta completa del .xlsx de control de caja
+"""
+import logging
+import os
+import threading
+import unicodedata
+from decimal import Decimal
+
+from django.db import connections, transaction
+from django.utils import timezone
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+from .excel_catalogo import guardar_atomico
+
+logger = logging.getLogger(__name__)
+
+DIAS = ["LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO", "DOMINGO"]
+TURNOS = {"M": "MAÑANA", "T": "TARDE", "N": "NOCHE"}
+MEDIOS = {"EFECTIVO": "EFECTIVO", "TRANSFERENCIA": "TRANSFERENCIA",
+          "DEBITO": "DÉBITO", "CREDITO": "CRÉDITO"}
+FMT_MONEDA = "$#,##0.00"
+
+_FINO = Side(style="thin", color="FF000000")
+BORDE = Border(left=_FINO, right=_FINO, top=_FINO, bottom=_FINO)
+GRIS = PatternFill("solid", fgColor="FFD9D9D9")
+AMARILLO = PatternFill("solid", fgColor="FFFFF2CC")
+CELESTE = PatternFill("solid", fgColor="FFBDD7EE")
+FILL_EFECTIVO = PatternFill("solid", fgColor="FFE2EFDA")
+FILL_DIGITAL = PatternFill("solid", fgColor="FFFFF2CC")
+CENTRO = Alignment(horizontal="center", vertical="center")
+
+FILA_ENCABEZADO = 5
+PRIMERA_FILA = 6
+
+_lock_caja = threading.RLock()  # serializa leer-modificar-guardar del libro
+_timers = {}
+_timers_lock = threading.Lock()
+
+
+def ruta_caja():
+    return (os.getenv("RUTA_EXCEL_CAJA") or "").strip()
+
+
+# ------------------------------------------------------------------ utilidades
+def _sin_tildes(s):
+    return "".join(c for c in unicodedata.normalize("NFD", str(s)) if unicodedata.category(c) != "Mn")
+
+
+def inicial_turno(turno):
+    """Devuelve 'M', 'T' o 'N' a partir de Turno.nombre (MANANA / TARDE / NOCHE)."""
+    v = _sin_tildes(getattr(turno, "nombre", "") or "").strip().upper()[:1]
+    return v if v in TURNOS else "M"
+
+
+def nombre_turno(turno):
+    return TURNOS[inicial_turno(turno)]
+
+
+def _local(dt):
+    return timezone.localtime(dt) if timezone.is_aware(dt) else dt
+
+
+def _fmt_cant(c):
+    c = Decimal(str(c))
+    return str(int(c)) if c == c.to_integral_value() else str(c.normalize())
+
+
+def nombre_hoja(turno, todos_los_turnos=()):
+    """'03-12-26 M'; si hay otro turno igual el mismo día, sufijo (2), (3)..."""
+    ini = inicial_turno(turno)
+    fecha = _local(turno.abierto_en).strftime("%d-%m-%y")
+    base = f"{fecha} {ini}"
+    iguales = sorted(
+        (t for t in todos_los_turnos
+         if inicial_turno(t) == ini and _local(t.abierto_en).strftime("%d-%m-%y") == fecha),
+        key=lambda t: (t.abierto_en, str(getattr(t, "pk", ""))),
+    )
+    pks = [getattr(t, "pk", None) for t in iguales]
+    if getattr(turno, "pk", None) in pks:
+        idx = pks.index(turno.pk)
+        return base if idx == 0 else f"{base} ({idx + 1})"
+    return base
+
+
+def titulo_turno(turno):
+    ap = _local(turno.abierto_en)
+    return f"Control de Venta {DIAS[ap.weekday()]} {ap.strftime('%d/%m/%y')} {nombre_turno(turno)}"
+
+
+# ------------------------------------------------------------------ construcción
+def escribir_hoja(ws, turno, ventas):
+    """Dibuja la hoja. `ventas`: lista de dicts
+    {'total': Decimal, 'metodo_pago': str, 'items': [(nombre, cantidad), ...]}."""
+    ws.merge_cells("A3:F3")
+    ws["A3"] = titulo_turno(turno)
+    ws["A3"].font = Font(name="Calibri", size=12, bold=True)
+    ws["A3"].alignment = CENTRO
+
+    for col, t in zip("ABCDEF", ["N°", "PRODUCTO", "PAGO EFECTIVO", "PAGO TRANSFERENCIA", "TOTAL", "MEDIO DE PAGO"]):
+        c = ws[f"{col}{FILA_ENCABEZADO}"]
+        c.value, c.fill, c.border, c.alignment = t, GRIS, BORDE, CENTRO
+        c.font = Font(name="Calibri", size=11, bold=True)
+
+    for i, v in enumerate(ventas):
+        r = PRIMERA_FILA + i
+        total = float(v["total"])
+        efectivo = v["metodo_pago"] == "EFECTIVO"
+        lineas = [f"-{n} x{_fmt_cant(q)}" for n, q in v["items"]]
+        ws[f"A{r}"] = i + 1
+        ws[f"B{r}"] = "\n".join(lineas)
+        ws[f"C{r}"] = total if efectivo else None
+        ws[f"D{r}"] = None if efectivo else total
+        ws[f"E{r}"] = total
+        ws[f"F{r}"] = MEDIOS.get(v["metodo_pago"], str(v["metodo_pago"]).upper())
+        for col in "ABCDEF":
+            c = ws[f"{col}{r}"]
+            c.border = BORDE
+            c.font = Font(name="Calibri", size=11)
+            c.alignment = CENTRO
+        ws[f"B{r}"].alignment = Alignment(wrap_text=True, vertical="center", horizontal="left")
+        for col in "CDE":
+            ws[f"{col}{r}"].number_format = FMT_MONEDA
+        ws[f"F{r}"].fill = FILL_EFECTIVO if efectivo else FILL_DIGITAL
+        ws.row_dimensions[r].height = max(15, 15 * max(len(lineas), 1))
+
+    ultima = max(PRIMERA_FILA, PRIMERA_FILA + len(ventas) - 1)
+    resumen = [("H", "I", "TOTAL CAJA", f"=SUM(E{PRIMERA_FILA}:E{ultima})", AMARILLO),
+               ("J", "K", "EFECTIVO", f"=SUM(C{PRIMERA_FILA}:C{ultima})", CELESTE),
+               ("L", "M", "TRANSFERENCIA", f"=SUM(D{PRIMERA_FILA}:D{ultima})", CELESTE)]
+    for a, b, titulo, formula, fill in resumen:
+        ws.merge_cells(f"{a}5:{b}5")
+        ws.merge_cells(f"{a}6:{b}6")
+        ws[f"{a}5"] = titulo
+        ws[f"{a}6"] = formula
+        ws[f"{a}6"].number_format = FMT_MONEDA
+        for col in (a, b):
+            for fila, f in ((5, GRIS), (6, fill)):
+                c = ws[f"{col}{fila}"]
+                c.border, c.fill, c.alignment = BORDE, f, CENTRO
+        ws[f"{a}5"].font = Font(name="Calibri", size=11, bold=True)
+
+    for col, w in zip("ABCDEFGHIJKLM", [6, 40, 20, 22, 16, 20, 4, 14, 14, 14, 14, 14, 14]):
+        ws.column_dimensions[col].width = w
+    return ultima
+
+
+def reemplazar_hoja(wb, nombre, turno, ventas):
+    """Reconstruye solo la pestaña del turno, conservando su posición."""
+    pos = None
+    if nombre in wb.sheetnames:
+        pos = wb.sheetnames.index(nombre)
+        del wb[nombre]
+    ws = wb.create_sheet(nombre, pos)
+    escribir_hoja(ws, turno, ventas)
+    # quitar la hoja vacía por defecto de un libro nuevo
+    if "Sheet" in wb.sheetnames and len(wb.sheetnames) > 1:
+        del wb["Sheet"]
+    return ws
+
+
+# ------------------------------------------------------------------------ BD
+def _ventas_cobradas(turno):
+    from .models import Venta
+    fin = turno.cerrado_en or timezone.now()
+    return Venta.objects.filter(estado="COBRADA", fecha_hora__gte=turno.abierto_en,
+                                fecha_hora__lte=fin)
+
+
+def ventas_del_turno(turno):
+    """Ventas COBRADAS del turno + ítems, en orden cronológico."""
+    from .models import DetalleVenta
+
+    ventas = list(_ventas_cobradas(turno).order_by("fecha_hora", "pk"))
+    detalles = {}
+    for d in (DetalleVenta.objects.filter(venta__in=ventas)
+              .select_related("producto").order_by("producto__nombre")):
+        detalles.setdefault(d.venta_id, []).append((d.producto.nombre, d.cantidad))
+    return [{"total": v.total, "metodo_pago": v.metodo_pago, "items": detalles.get(v.pk, [])}
+            for v in ventas]
+
+
+def _todos_los_turnos():
+    from .models_turnos import Turno
+    return list(Turno.objects.all())
+
+
+def turno_de_fecha(fecha_hora):
+    from django.db.models import Q
+    from .models_turnos import Turno
+    return (Turno.objects.filter(abierto_en__lte=fecha_hora)
+            .filter(Q(cerrado_en__isnull=True) | Q(cerrado_en__gte=fecha_hora))
+            .order_by("-abierto_en").first())
+
+
+def _abrir_libro(ruta):
+    if os.path.exists(ruta):
+        try:
+            return load_workbook(ruta)
+        except Exception:
+            logger.exception("Libro de caja ilegible; se conserva copia .bak y se crea uno nuevo")
+            try:
+                os.replace(ruta, ruta + ".bak")
+            except OSError:
+                pass
+    return Workbook()
+
+
+def actualizar_turno_sync(turno):
+    """Actualiza la pestaña del turno. Devuelve dict con el resultado:
+    {'estado': 'omitido'|'ok'|'permiso'|'error', 'filas', 'items', 'hoja'}"""
+    ruta = ruta_caja()
+    if not ruta:
+        return {"estado": "omitido"}
+    try:
+        with _lock_caja:
+            ventas = ventas_del_turno(turno)
+            nombre = nombre_hoja(turno, _todos_los_turnos())
+            wb = _abrir_libro(ruta)
+            reemplazar_hoja(wb, nombre, turno, ventas)
+            if not guardar_atomico(wb, ruta):
+                return {"estado": "permiso", "hoja": nombre}
+            return {"estado": "ok", "hoja": nombre,
+                    "filas": len(ventas), "items": sum(len(v["items"]) for v in ventas)}
+    except Exception:
+        logger.exception("Error actualizando Excel de caja")
+        return {"estado": "error"}
+
+
+def cerrar_y_verificar(turno):
+    """Escritura síncrona al cerrar turno + verificación contra la BD
+    (filas de ventas e ítems), releyendo lo que quedó en el archivo."""
+    from .models import DetalleVenta
+
+    res = actualizar_turno_sync(turno)
+    if res["estado"] != "ok":
+        return res
+    cobradas = _ventas_cobradas(turno)
+    esperadas = cobradas.count()
+    items_bd = DetalleVenta.objects.filter(venta__in=cobradas).count()
+
+    with _lock_caja:
+        ws = load_workbook(ruta_caja())[res["hoja"]]
+    filas = items = 0
+    for r in range(PRIMERA_FILA, ws.max_row + 1):
+        if isinstance(ws[f"A{r}"].value, int):
+            filas += 1
+            items += len([x for x in str(ws[f"B{r}"].value or "").split("\n") if x.startswith("-")])
+    res.update(filas_archivo=filas, items_archivo=items, filas_bd=esperadas, items_bd=items_bd,
+               verificado=(filas == esperadas and items == items_bd))
+    if not res["verificado"]:
+        logger.error("Excel de caja no coincide con BD: %s", res)
+    return res
+
+
+# --------------------------------------------------------------- disparadores
+def _tarea(turno_pk):
+    try:
+        from .models_turnos import Turno
+        t = Turno.objects.filter(pk=turno_pk).first()
+        if t:
+            actualizar_turno_sync(t)
+    finally:
+        connections.close_all()
+
+
+def programar_actualizacion_turno(turno, retraso=0.5):
+    """Segundo plano con debounce, tras el commit de la transacción actual."""
+    if not ruta_caja() or turno is None:
+        return
+    pk = turno.pk
+
+    def _lanzar():
+        with _timers_lock:
+            t = _timers.pop(pk, None)
+            if t:
+                t.cancel()
+            t = threading.Timer(retraso, _tarea, args=(pk,))
+            t.daemon = True
+            _timers[pk] = t
+            t.start()
+
+    transaction.on_commit(_lanzar)
+
+
+def programar_actualizacion_por_venta(venta):
+    """Para cobrar/editar/anular: actualiza el turno de la fecha_hora de la venta."""
+    if not ruta_caja():
+        return
+    programar_actualizacion_turno(turno_de_fecha(venta.fecha_hora))

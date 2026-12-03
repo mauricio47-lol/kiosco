@@ -9,6 +9,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import DetalleVenta, Venta
+from .excel_caja import cerrar_y_verificar, programar_actualizacion_turno
+from .excel_catalogo import actualizar_catalogo_sync
 from .models_turnos import Turno
 
 CERO = Decimal("0.00")
@@ -143,7 +145,8 @@ def abrir_turno(request):
         messages.error(request, "Ingresá un monto válido para el efectivo inicial.")
         return redirect("kiosco:cierre")
 
-    Turno.objects.create(nombre=nombre, efectivo_inicial=inicial)
+    turno = Turno.objects.create(nombre=nombre, efectivo_inicial=inicial)
+    programar_actualizacion_turno(turno)
     messages.success(request, "Turno abierto correctamente.")
     return redirect("kiosco:cierre")
 
@@ -187,6 +190,24 @@ def cerrar_turno(request):
         turno.observaciones = request.POST.get("observaciones", "").strip()[:255]
         turno.estado = "CERRADO"
         turno.save()
+
+    # Respaldo en Excel (síncrono): nunca debe impedir el cierre del turno.
+    try:
+        catalogo_ok = actualizar_catalogo_sync()
+        resultado = cerrar_y_verificar(turno)
+        if resultado["estado"] == "permiso" or catalogo_ok is False:
+            messages.warning(
+                request,
+                "No se pudo guardar el Excel porque está abierto. "
+                "Cerralo para sincronizar el cierre en Drive.",
+            )
+        elif resultado["estado"] == "ok" and not resultado.get("verificado"):
+            messages.warning(
+                request,
+                "El Excel de caja no coincide con las ventas cobradas del turno. Revisalo.",
+            )
+    except Exception:
+        messages.warning(request, "El turno se cerró, pero no se pudo actualizar el Excel.")
 
     messages.success(request, "Turno cerrado correctamente.")
     return redirect("kiosco:cierre")

@@ -8,14 +8,35 @@
         <p class="text-secondary small mb-0">Alta rápida y control diario de precios y stock</p>
     </div>
     <div class="d-flex gap-2">
-        <button type="button" class="btn btn-outline-secondary"
-                data-bs-toggle="modal" data-bs-target="#modalCategoria">
-            <i class="bi bi-tag me-1"></i> + Categoría
-        </button>
         <button type="button" class="btn btn-primary fw-semibold px-3"
                 data-bs-toggle="modal" data-bs-target="#modalNuevoProducto">
-            <i class="bi bi-plus-lg me-1"></i> Nuevo producto
+            <i class="bi bi-plus-lg me-1"></i> + Nuevo producto
         </button>
+        <div class="dropdown">
+            <button type="button" class="btn btn-outline-secondary dropdown-toggle"
+                    data-bs-toggle="dropdown" aria-expanded="false">
+                ⋮ Más acciones
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark">
+                <li>
+                    <button type="button" class="dropdown-item"
+                            data-bs-toggle="modal" data-bs-target="#modalCategoria">
+                        <i class="bi bi-tag me-2"></i>+ Nueva categoría
+                    </button>
+                </li>
+                <li>
+                    <a class="dropdown-item" href="{% url 'kiosco:exportar_excel_stock' %}">
+                        <i class="bi bi-download me-2"></i>Exportar productos (Excel)
+                    </a>
+                </li>
+                <li>
+                    <button type="button" class="dropdown-item"
+                            data-bs-toggle="modal" data-bs-target="#modalImportarExcel">
+                        <i class="bi bi-upload me-2"></i>Importar productos (Excel)
+                    </button>
+                </li>
+            </ul>
+        </div>
     </div>
 </div>
 
@@ -258,6 +279,35 @@
                 </div>
                 <div class="modal-footer border-top border-secondary-subtle py-2">
                     <button type="submit" class="btn btn-primary btn-sm w-100">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Importar productos (Excel) -->
+<div class="modal fade" id="modalImportarExcel" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <form method="post" action="{% url 'kiosco:importar_excel_stock' %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header border-bottom border-secondary-subtle">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0">Importar productos (Excel)</h5>
+                        <small class="text-secondary">Restaura o actualiza productos desde un archivo exportado por el sistema</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="file" name="archivo" accept=".xlsx" class="form-control" required>
+                    <div class="form-text mt-2">
+                        Solo se admite .xlsx con la pestaña «Productos» y los encabezados originales.
+                        Si el producto ya existe (por código o nombre) se actualizan precios y stock.
+                    </div>
+                </div>
+                <div class="modal-footer border-top border-secondary-subtle">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">Importar</button>
                 </div>
             </form>
         </div>

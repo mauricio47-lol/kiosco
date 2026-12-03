@@ -12,6 +12,8 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from .excel_caja import programar_actualizacion_por_venta
+from .excel_catalogo import programar_actualizacion_catalogo
 from .models import DetalleVenta, MovimientoStock, Producto, Venta
 
 LIMITE_VENTAS = 200
@@ -217,6 +219,8 @@ def editar_venta(request, venta_id):
         messages.error(request, 'No se pudo editar la venta: ' + str(e))
         return redirect(destino)
 
+    programar_actualizacion_catalogo()
+    programar_actualizacion_por_venta(venta)
     messages.success(request, 'Venta actualizada correctamente.')
     return redirect(destino)
 
@@ -249,5 +253,7 @@ def anular_venta(request, venta_id):
         venta.sincronizado = False
         venta.save(update_fields=['estado', 'sincronizado'])
 
+    programar_actualizacion_catalogo()
+    programar_actualizacion_por_venta(venta)
     messages.info(request, 'Venta #' + str(venta.id)[:8] + ' anulada y stock restaurado.')
     return redirect(destino)

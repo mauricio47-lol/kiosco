@@ -10,6 +10,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from .excel_caja import programar_actualizacion_por_venta
+from .excel_catalogo import programar_actualizacion_catalogo
 from .forms import ProductoForm
 from .models import (
     Categoria,
@@ -209,6 +211,8 @@ def vista_caja(request):
                 request,
                 f"Venta cobrada por $ {total_venta:.2f} ({venta.get_metodo_pago_display()}).",
             )
+            programar_actualizacion_catalogo()
+            programar_actualizacion_por_venta(venta)
             return redirect(f"{reverse('kiosco:caja')}?venta_ok=1")
 
         except (Producto.DoesNotExist, ValueError, KeyError) as e:
@@ -253,6 +257,7 @@ def vista_stock(request):
                         cantidad_delta=producto.stock_actual,
                         observacion="Stock inicial al crear producto",
                     )
+            programar_actualizacion_catalogo()
             messages.success(request, f"Producto '{producto.nombre}' agregado correctamente.")
             return redirect("kiosco:stock")
 
@@ -304,6 +309,7 @@ def ajustar_stock(request, producto_id):
             cantidad_delta=delta,
             observacion="Ajuste rápido en pantalla de stock",
         )
+        programar_actualizacion_catalogo()
 
     return redirect("kiosco:stock")
 
@@ -325,6 +331,7 @@ def editar_producto(request, producto_id):
                     cantidad_delta=diferencia,
                     observacion="Ajuste manual al editar producto",
                 )
+        programar_actualizacion_catalogo()
         messages.success(request, f"Producto '{producto_actualizado.nombre}' actualizado.")
     else:
         for field, errors in form.errors.items():
@@ -339,6 +346,7 @@ def bajar_producto(request, producto_id):
     producto = get_object_or_404(Producto, pk=producto_id, activo=True)
     producto.activo = False
     producto.save(update_fields=["activo", "updated_at"])
+    programar_actualizacion_catalogo()
     messages.info(request, f"Producto '{producto.nombre}' dado de baja del catálogo.")
     return redirect("kiosco:stock")
 
