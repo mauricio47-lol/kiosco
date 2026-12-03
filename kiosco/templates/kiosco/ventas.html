@@ -85,9 +85,8 @@
             <label class="form-label small text-secondary mb-1">Turno</label>
             <select id="fTurno" class="form-select">
                 <option value="">Todos los turnos</option>
-                {% for codigo, etiqueta in turnos_filtro %}
-                    <option value="{{ codigo }}" {% if turno_filtro == codigo %}selected{% endif %}>{{ etiqueta }}</option>
-                {% endfor %}
+                <option value="abierto" {% if turno_filtro == 'abierto' %}selected{% endif %}>{% if ref_abierto %}Turno abierto ({{ ref_abierto }}){% else %}Turno abierto actual{% endif %}</option>
+                <option value="ultimo" {% if turno_filtro == 'ultimo' %}selected{% endif %}>{% if ref_ultimo %}Último turno cerrado ({{ ref_ultimo }}){% else %}Último turno cerrado{% endif %}</option>
             </select>
         </div>
 
@@ -296,6 +295,7 @@
         if (fMetodo.value) p.set('metodo', fMetodo.value);
         if (fTurno.value) p.set('turno', fTurno.value);
         var d = textoAIso(fDesde.value), h = textoAIso(fHasta.value);
+        if (fTurno.value) { d = ''; h = ''; }  // con turno elegido no se usan las fechas
         if (d) p.set('desde', d);
         if (h) p.set('hasta', h);
         if (fAnuladas.checked) p.set('anuladas', '1');
@@ -307,6 +307,10 @@
             var r = rango(chip.dataset.periodo);
             chip.classList.toggle('active', d === dateAIso(r[0]) && h === dateAIso(r[1]));
         });
+        var conTurno = !!fTurno.value;
+        fDesde.disabled = conTurno; fHasta.disabled = conTurno;
+        chips.forEach(function (chip) { chip.disabled = conTurno; });
+        Array.prototype.forEach.call(document.querySelectorAll('.btn-calendario'), function (b) { b.disabled = conTurno; });
         var hay = fBuscar.value.trim() || fMetodo.value || fTurno.value || d || h || fAnuladas.checked;
         btnLimpiar.classList.toggle('d-none', !hay);
     }
@@ -338,7 +342,13 @@
         timer = setTimeout(cargar, 150);
     });
     fMetodo.addEventListener('change', cargar);
-    fTurno.addEventListener('change', cargar);
+    fTurno.addEventListener('change', function () {
+        if (fTurno.value) {  // turno elegido: se limpian las fechas
+            fDesde.value = ''; fHasta.value = '';
+            fDesde.classList.remove('is-invalid'); fHasta.classList.remove('is-invalid');
+        }
+        cargar();
+    });
     fAnuladas.addEventListener('change', cargar);
     btnLimpiar.addEventListener('click', function () {
         fBuscar.value = ''; fMetodo.value = ''; fTurno.value = '';

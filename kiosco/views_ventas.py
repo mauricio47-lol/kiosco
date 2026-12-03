@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import F, Q, Sum
+from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -65,26 +65,24 @@ def _ids_por_producto(base, consulta):
     return ids
 
 
-def _filtrar_por_turno(base, nombre, desde=None, hasta=None):
-    """Ventas cuyo fecha_hora cae dentro de algún turno con ese nombre.
+def _referencia_turno(t):
+    """'Tarde · 03/12' (fecha local de apertura) o '' si no hay turno."""
+    if not t:
+        return ''
+    return f"{t.get_nombre_display()} · {timezone.localtime(t.abierto_en):%d/%m}"
 
-    Venta se vincula con Turno por rango horario (abierto_en .. cerrado_en o ahora).
-    Si hay desde/hasta, solo se consideran los turnos que tocan ese período.
-    Sin turnos cargados con ese nombre, devuelve un queryset vacío.
-    """
-    turnos = Turno.objects.filter(nombre=nombre)
-    if desde:
-        turnos = turnos.filter(Q(cerrado_en__isnull=True) | Q(cerrado_en__date__gte=desde))
-    if hasta:
-        turnos = turnos.filter(abierto_en__date__lte=hasta)
 
-    ahora = timezone.now()
-    intervalos = Q()
-    for t in turnos:
-        intervalos |= Q(fecha_hora__gte=t.abierto_en, fecha_hora__lte=t.cerrado_en or ahora)
-    if not intervalos:
+def _filtrar_por_turno(base, opcion, t_abierto, t_ultimo):
+    """'abierto': ventas desde la apertura del turno abierto.
+    'ultimo': ventas entre apertura y cierre del último turno cerrado.
+    Si el turno no existe, queryset vacío."""
+    if opcion == 'abierto':
+        if t_abierto:
+            return base.filter(fecha_hora__gte=t_abierto.abierto_en)
         return base.none()
-    return base.filter(intervalos)
+    if t_ultimo:
+        return base.filter(fecha_hora__gte=t_ultimo.abierto_en, fecha_hora__lte=t_ultimo.cerrado_en)
+    return base.none()
 
 
 def vista_ventas(request):
@@ -95,19 +93,23 @@ def vista_ventas(request):
     desde = _fecha(request.GET.get('desde', '').strip())
     hasta = _fecha(request.GET.get('hasta', '').strip())
     mostrar_anuladas = request.GET.get('anuladas') == '1'
-    turno_filtro = request.GET.get('turno', '').strip().upper()
-    if turno_filtro not in dict(Turno.NOMBRES):
+    turno_filtro = request.GET.get('turno', '').strip().lower()
+    if turno_filtro not in ('abierto', 'ultimo'):
         turno_filtro = ''
+    t_abierto = Turno.objects.filter(estado='ABIERTO').order_by('-abierto_en').first()
+    t_ultimo = Turno.objects.filter(estado='CERRADO').order_by('-cerrado_en', '-abierto_en').first()
 
     base = Venta.objects.all()
     if metodo:
         base = base.filter(metodo_pago=metodo)
-    if desde:
-        base = base.filter(fecha_hora__date__gte=desde)
-    if hasta:
-        base = base.filter(fecha_hora__date__lte=hasta)
     if turno_filtro:
-        base = _filtrar_por_turno(base, turno_filtro, desde, hasta)
+        # Con turno elegido NO se aplican desde/hasta: un turno nocturno puede cruzar la medianoche.
+        base = _filtrar_por_turno(base, turno_filtro, t_abierto, t_ultimo)
+    else:
+        if desde:
+            base = base.filter(fecha_hora__date__gte=desde)
+        if hasta:
+            base = base.filter(fecha_hora__date__lte=hasta)
     if query:
         ids = _ids_por_producto(base, query)
         if ids is not None:
@@ -152,11 +154,12 @@ def vista_ventas(request):
         'total_filtradas': total_filtradas,
         'query': query,
         'metodo': metodo,
-        'desde': desde.isoformat() if desde else '',
-        'hasta': hasta.isoformat() if hasta else '',
+        'desde': desde.isoformat() if desde and not turno_filtro else '',
+        'hasta': hasta.isoformat() if hasta and not turno_filtro else '',
         'mostrar_anuladas': mostrar_anuladas,
         'turno_filtro': turno_filtro,
-        'turnos_filtro': Turno.NOMBRES,
+        'ref_abierto': _referencia_turno(t_abierto),
+        'ref_ultimo': _referencia_turno(t_ultimo),
         'metodos_pago': Venta.METODOS_PAGO,
         'total_recaudado': total_recaudado,
         'cantidad_cobradas': cantidad_cobradas,

@@ -1,7 +1,8 @@
 """Control de caja automático por turno (una pestaña por turno).
 
-Variable de entorno (si está vacía, la escritura se omite silenciosamente):
-    RUTA_EXCEL_CAJA  ruta completa del .xlsx de control de caja
+Un libro por mes en <carpeta>/Cajas/: 'CONTROL DE CAJA - DICIEMBRE 2026.xlsx'.
+La carpeta sale de RUTA_CARPETA_DRIVE o, por compatibilidad, de la carpeta de
+RUTA_EXCEL_CAJA (si no hay nada configurado, la escritura se omite silenciosamente).
 """
 import io
 import logging
@@ -15,7 +16,9 @@ from django.utils import timezone
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
-from .excel_catalogo import guardar_atomico
+from pathlib import Path
+
+from .excel_catalogo import carpeta_cajas, guardar_atomico
 
 logger = logging.getLogger(__name__)
 
@@ -42,8 +45,24 @@ _timers = {}
 _timers_lock = threading.Lock()
 
 
+MESES = {1: "ENERO", 2: "FEBRERO", 3: "MARZO", 4: "ABRIL", 5: "MAYO", 6: "JUNIO",
+         7: "JULIO", 8: "AGOSTO", 9: "SEPTIEMBRE", 10: "OCTUBRE", 11: "NOVIEMBRE", 12: "DICIEMBRE"}
+
+
 def ruta_caja():
-    return (os.getenv("RUTA_EXCEL_CAJA") or "").strip()
+    """Carpeta Cajas/ (texto) o '' si no hay nada configurado; sirve de interruptor."""
+    c = carpeta_cajas()
+    return str(c) if c else ""
+
+
+def nombre_libro(turno):
+    """'CONTROL DE CAJA - DICIEMBRE 2026.xlsx' según la fecha local de apertura del turno."""
+    ap = timezone.localtime(turno.abierto_en) if timezone.is_aware(turno.abierto_en) else turno.abierto_en
+    return f"CONTROL DE CAJA - {MESES[ap.month]} {ap.year}.xlsx"
+
+
+def ruta_libro(turno):
+    return Path(ruta_caja()) / nombre_libro(turno)
 
 
 # ------------------------------------------------------------------ utilidades
@@ -214,18 +233,19 @@ def _abrir_libro(ruta):
 def actualizar_turno_sync(turno):
     """Actualiza la pestaña del turno. Devuelve dict con el resultado:
     {'estado': 'omitido'|'ok'|'permiso'|'error', 'filas', 'items', 'hoja'}"""
-    ruta = ruta_caja()
-    if not ruta:
+    if not ruta_caja():
         return {"estado": "omitido"}
     try:
         with _lock_caja:
             ventas = ventas_del_turno(turno)
             nombre = nombre_hoja(turno, _todos_los_turnos())
-            wb = _abrir_libro(ruta)
+            ruta = ruta_libro(turno)
+            ruta.parent.mkdir(parents=True, exist_ok=True)
+            wb = _abrir_libro(str(ruta))
             reemplazar_hoja(wb, nombre, turno, ventas)
-            if not guardar_atomico(wb, ruta):
+            if not guardar_atomico(wb, str(ruta)):
                 return {"estado": "permiso", "hoja": nombre}
-            return {"estado": "ok", "hoja": nombre,
+            return {"estado": "ok", "hoja": nombre, "ruta": str(ruta),
                     "filas": len(ventas), "items": sum(len(v["items"]) for v in ventas)}
     except Exception:
         logger.exception("Error actualizando Excel de caja")
@@ -245,7 +265,7 @@ def cerrar_y_verificar(turno):
     items_bd = DetalleVenta.objects.filter(venta__in=cobradas).count()
 
     with _lock_caja:
-        ws = load_workbook(ruta_caja())[res["hoja"]]
+        ws = load_workbook(res["ruta"])[res["hoja"]]
     filas = items = 0
     for r in range(PRIMERA_FILA, ws.max_row + 1):
         if isinstance(ws[f"A{r}"].value, int):

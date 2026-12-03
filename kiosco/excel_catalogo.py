@@ -1,9 +1,12 @@
 """Respaldo, exportación e importación del catálogo de productos en Excel.
 
 Variables de entorno (si están vacías, la escritura automática se omite):
-    RUTA_EXCEL_CATALOGO  ruta del .xlsx de respaldo, p. ej. .../Catalogo_Kiosco.xlsx.
-                         A partir de ella se mantiene una cola rotativa de 3 archivos
-                         en la misma carpeta: Catalogo_Kiosco_1.xlsx, _2 y _3.
+    RUTA_CARPETA_DRIVE   carpeta principal (p. ej. G:\Mi unidad\Kiosco). El sistema crea
+                         Respaldos/ (cola rotativa Catalogo_Kiosco_1/2/3.xlsx) y Cajas/.
+    RUTA_EXCEL_CATALOGO  (compatibilidad) si no hay RUTA_CARPETA_DRIVE, Respaldos/ se crea
+                         junto a este archivo.
+    RUTA_EXCEL_CAJA      (compatibilidad) si no hay RUTA_CARPETA_DRIVE, Cajas/ se crea
+                         junto a este archivo.
     SUCURSAL_NOMBRE      nombre de sucursal (default "El Garage")
 """
 import io
@@ -47,8 +50,47 @@ def sucursal_nombre():
     return os.getenv("SUCURSAL_NOMBRE") or "El Garage"
 
 
+NOMBRE_CATALOGO = "Catalogo_Kiosco.xlsx"
+
+
+def _env(nombre):
+    return (os.getenv(nombre) or "").strip()
+
+
+def carpeta_drive():
+    v = _env("RUTA_CARPETA_DRIVE")
+    return Path(v) if v else None
+
+
+def carpeta_respaldos():
+    """<RUTA_CARPETA_DRIVE>/Respaldos o, si no está definida, <carpeta de RUTA_EXCEL_CATALOGO>/Respaldos.
+    None si no hay ninguna ruta configurada."""
+    base = carpeta_drive()
+    if base:
+        return base / "Respaldos"
+    cat = _env("RUTA_EXCEL_CATALOGO")
+    return Path(cat).parent / "Respaldos" if cat else None
+
+
+def carpeta_cajas():
+    """<RUTA_CARPETA_DRIVE>/Cajas o, si no está definida, <carpeta de RUTA_EXCEL_CAJA>/Cajas.
+    None si no hay ninguna ruta configurada."""
+    base = carpeta_drive()
+    if base:
+        return base / "Cajas"
+    caja = _env("RUTA_EXCEL_CAJA")
+    return Path(caja).parent / "Cajas" if caja else None
+
+
 def ruta_catalogo():
-    return (os.getenv("RUTA_EXCEL_CATALOGO") or "").strip()
+    """Ruta base (sin número) dentro de Respaldos/; '' si no hay nada configurado.
+    La cola rotativa usa <nombre>_1, _2 y _3 en esa misma carpeta."""
+    carpeta = carpeta_respaldos()
+    if not carpeta:
+        return ""
+    cat = _env("RUTA_EXCEL_CATALOGO")
+    nombre = Path(cat).name if (cat and not carpeta_drive()) else NOMBRE_CATALOGO
+    return str(carpeta / nombre)
 
 
 # ---------------------------------------------------------------- construcción
@@ -186,6 +228,7 @@ def guardar_rotativo(wb, ruta):
     base = Path(ruta)
     tmp = base.with_name(f"~tmp_{base.name}")
     try:
+        base.parent.mkdir(parents=True, exist_ok=True)
         with _lock_escritura:
             wb.save(tmp)
             for destino in orden_de_escritura(rutas_respaldo(base)):
