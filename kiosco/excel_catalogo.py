@@ -1,7 +1,9 @@
 """Respaldo, exportación e importación del catálogo de productos en Excel.
 
 Variables de entorno (si están vacías, la escritura automática se omite):
-    RUTA_EXCEL_CATALOGO  ruta completa del .xlsx de respaldo
+    RUTA_EXCEL_CATALOGO  ruta del .xlsx de respaldo, p. ej. .../Catalogo_Kiosco.xlsx.
+                         A partir de ella se mantiene una cola rotativa de 3 archivos
+                         en la misma carpeta: Catalogo_Kiosco_1.xlsx, _2 y _3.
     SUCURSAL_NOMBRE      nombre de sucursal (default "El Garage")
 """
 import io
@@ -9,6 +11,7 @@ import logging
 import os
 import threading
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 
 from django.db import connections, transaction
 from django.utils import timezone
@@ -144,13 +147,71 @@ def guardar_atomico(wb, ruta):
     return False
 
 
+N_RESPALDOS = 3
+
+
+def rutas_respaldo(ruta):
+    """Rutas de la cola rotativa: <nombre>_1.xlsx, <nombre>_2.xlsx y <nombre>_3.xlsx."""
+    ruta = Path(ruta)
+    return [ruta.with_name(f"{ruta.stem}_{n}{ruta.suffix}") for n in range(1, N_RESPALDOS + 1)]
+
+
+def _mtime(p):
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def orden_de_escritura(rutas):
+    """Orden en que se intentará escribir.
+
+    1) los archivos que todavía no existen, en orden (_1, _2, _3);
+    2) los existentes, del más antiguo al más reciente según su fecha de modificación
+       en disco (así el orden persiste aunque se apague o reinicie la PC).
+    """
+    faltantes = [p for p in rutas if not p.exists()]
+    existentes = sorted((p for p in rutas if p.exists()), key=_mtime)  # sorted es estable
+    return faltantes + existentes
+
+
+def guardar_rotativo(wb, ruta):
+    """Guarda el libro en la cola rotativa de 3 archivos (FIFO).
+
+    Escribe una sola vez en ~tmp_<nombre> y lo mueve con os.replace sobre el destino que
+    toca. Si ese archivo está abierto/bloqueado (PermissionError) prueba con el siguiente
+    más viejo; recién si ninguno se puede reemplazar descarta el temporal.
+    Devuelve True si quedó escrito, False si no (sin interrumpir la operación).
+    """
+    base = Path(ruta)
+    tmp = base.with_name(f"~tmp_{base.name}")
+    try:
+        with _lock_escritura:
+            wb.save(tmp)
+            for destino in orden_de_escritura(rutas_respaldo(base)):
+                try:
+                    os.replace(tmp, destino)
+                    return True
+                except PermissionError:
+                    logger.warning("No se pudo escribir %s: archivo abierto en Excel. "
+                                   "Se prueba con el siguiente más viejo.", destino)
+    except OSError as exc:
+        logger.warning("No se pudo escribir el respaldo de catálogo en %s: %s", base.parent, exc)
+    try:
+        if tmp.exists():
+            tmp.unlink()
+    except OSError:
+        pass
+    return False
+
+
 def actualizar_catalogo_sync():
     """Regenera el respaldo. True=escrito, False=falló, None=sin ruta configurada."""
     ruta = ruta_catalogo()
     if not ruta:
         return None
     try:
-        return guardar_atomico(workbook_catalogo(), ruta)
+        return guardar_rotativo(workbook_catalogo(), ruta)
     except Exception:  # nunca romper una operación por el respaldo
         logger.exception("Error generando respaldo de catálogo")
         return False

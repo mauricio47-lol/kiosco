@@ -81,6 +81,16 @@
             </select>
         </div>
 
+        <div class="col-12 col-md-6 col-xl-4">
+            <label class="form-label small text-secondary mb-1">Turno</label>
+            <select id="fTurno" class="form-select">
+                <option value="">Todos los turnos</option>
+                {% for codigo, etiqueta in turnos_filtro %}
+                    <option value="{{ codigo }}" {% if turno_filtro == codigo %}selected{% endif %}>{{ etiqueta }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
         <div class="col-auto">
             <input type="checkbox" class="btn-check" id="fAnuladas" autocomplete="off" {% if mostrar_anuladas %}checked{% endif %}>
             <label class="btn btn-outline-danger" for="fAnuladas"><i class="bi bi-eye me-1"></i> Mostrar anuladas</label>
@@ -193,6 +203,7 @@
     var fDesde = document.getElementById('fDesde');
     var fHasta = document.getElementById('fHasta');
     var fMetodo = document.getElementById('fMetodo');
+    var fTurno = document.getElementById('fTurno');
     var fAnuladas = document.getElementById('fAnuladas');
     var btnLimpiar = document.getElementById('btnLimpiar');
     var chips = Array.prototype.slice.call(document.querySelectorAll('.chip-periodo'));
@@ -283,6 +294,7 @@
         var p = new URLSearchParams();
         if (fBuscar.value.trim()) p.set('q', fBuscar.value.trim());
         if (fMetodo.value) p.set('metodo', fMetodo.value);
+        if (fTurno.value) p.set('turno', fTurno.value);
         var d = textoAIso(fDesde.value), h = textoAIso(fHasta.value);
         if (d) p.set('desde', d);
         if (h) p.set('hasta', h);
@@ -295,7 +307,7 @@
             var r = rango(chip.dataset.periodo);
             chip.classList.toggle('active', d === dateAIso(r[0]) && h === dateAIso(r[1]));
         });
-        var hay = fBuscar.value.trim() || fMetodo.value || d || h || fAnuladas.checked;
+        var hay = fBuscar.value.trim() || fMetodo.value || fTurno.value || d || h || fAnuladas.checked;
         btnLimpiar.classList.toggle('d-none', !hay);
     }
     function cargar() {
@@ -326,9 +338,10 @@
         timer = setTimeout(cargar, 150);
     });
     fMetodo.addEventListener('change', cargar);
+    fTurno.addEventListener('change', cargar);
     fAnuladas.addEventListener('change', cargar);
     btnLimpiar.addEventListener('click', function () {
-        fBuscar.value = ''; fMetodo.value = '';
+        fBuscar.value = ''; fMetodo.value = ''; fTurno.value = '';
         fDesde.value = ''; fHasta.value = '';
         fDesde.classList.remove('is-invalid'); fHasta.classList.remove('is-invalid');
         fAnuladas.checked = false;

@@ -29,6 +29,9 @@
     {{ turno.get_nombre_display }} · abrió {{ turno.abierto_en|date:"d/m/Y H:i" }}
     {% if turno.cerrado_en %}· cerró {{ turno.cerrado_en|date:"d/m/Y H:i" }}{% else %}· sigue abierto{% endif %}
     · solo ventas cobradas
+    <a href="{% url 'kiosco:exportar_excel_turno' turno.id %}" class="btn btn-sm btn-outline-success ms-2">
+        <i class="bi bi-file-earmark-excel me-1"></i> Exportar Excel
+    </a>
 </div>
 
 <div class="table-responsive">

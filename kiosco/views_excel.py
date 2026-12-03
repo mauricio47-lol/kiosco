@@ -1,10 +1,11 @@
 from django.contrib import messages
 from django.http import HttpResponse
-from django.shortcuts import redirect
+from django.shortcuts import get_object_or_404, redirect
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
-from . import excel_catalogo
+from . import excel_caja, excel_catalogo
+from .models_turnos import Turno
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -13,6 +14,15 @@ def exportar_excel_stock(request):
     nombre = f"Catalogo_Kiosco_{timezone.localdate():%Y-%m-%d}.xlsx"
     resp = HttpResponse(excel_catalogo.exportar_bytes(), content_type=XLSX)
     resp["Content-Disposition"] = f'attachment; filename="{nombre}"'
+    return resp
+
+
+@require_GET
+def exportar_excel_turno(request, turno_id):
+    """Descarga el Control de Caja de un turno (abierto o cerrado), armado en memoria desde la BD."""
+    turno = get_object_or_404(Turno, pk=turno_id)
+    resp = HttpResponse(excel_caja.exportar_turno_bytes(turno), content_type=XLSX)
+    resp["Content-Disposition"] = f'attachment; filename="{excel_caja.nombre_archivo_turno(turno)}"'
     return resp
 
 

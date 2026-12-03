@@ -10,9 +10,15 @@
         <small class="text-secondary">Turnos de efectivo y transferencias del kiosco</small>
     </div>
     {% if turno %}
-    <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#modalCerrar">
-        <i class="bi bi-lock me-1"></i> Cerrar turno
-    </button>
+    <div class="d-flex flex-wrap gap-2">
+        <a href="{% url 'kiosco:exportar_excel_turno' turno.id %}" class="btn btn-outline-success fw-semibold px-3"
+           title="Descargar el Excel de Control de Caja de este turno">
+            <i class="bi bi-file-earmark-excel me-1"></i> Exportar Excel
+        </a>
+        <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#modalCerrar">
+            <i class="bi bi-lock me-1"></i> Cerrar turno
+        </button>
+    </div>
     {% else %}
     <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#modalAbrir">
         <i class="bi bi-cash-stack me-1"></i> Abrir turno
@@ -169,6 +175,10 @@
                         {% endif %}
                     </td>
                     <td class="text-end pe-4 text-nowrap">
+                        <a href="{% url 'kiosco:exportar_excel_turno' t.id %}" class="btn btn-sm btn-outline-success me-1"
+                           title="Descargar el Excel de Control de Caja de este turno">
+                            <i class="bi bi-file-earmark-excel me-1"></i> Exportar Excel
+                        </a>
                         <button type="button" class="btn btn-sm btn-outline-primary btn-detalle"
                                 data-url="{% url 'kiosco:detalle_turno' t.id %}"
                                 data-titulo="{{ t.get_nombre_display }} · {{ t.abierto_en|date:'d/m/Y H:i' }}">

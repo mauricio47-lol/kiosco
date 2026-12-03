@@ -3,6 +3,7 @@
 Variable de entorno (si está vacía, la escritura se omite silenciosamente):
     RUTA_EXCEL_CAJA  ruta completa del .xlsx de control de caja
 """
+import io
 import logging
 import os
 import threading
@@ -174,9 +175,10 @@ def ventas_del_turno(turno):
     """Ventas COBRADAS del turno + ítems, en orden cronológico."""
     from .models import DetalleVenta
 
-    ventas = list(_ventas_cobradas(turno).order_by("fecha_hora", "pk"))
+    cobradas = _ventas_cobradas(turno)  # mismo queryset (mismo 'ahora') para ventas e ítems
+    ventas = list(cobradas.order_by("fecha_hora", "pk"))
     detalles = {}
-    for d in (DetalleVenta.objects.filter(venta__in=ventas)
+    for d in (DetalleVenta.objects.filter(venta__in=cobradas)
               .select_related("producto").order_by("producto__nombre")):
         detalles.setdefault(d.venta_id, []).append((d.producto.nombre, d.cantidad))
     return [{"total": v.total, "metodo_pago": v.metodo_pago, "items": detalles.get(v.pk, [])}
@@ -254,6 +256,22 @@ def cerrar_y_verificar(turno):
     if not res["verificado"]:
         logger.error("Excel de caja no coincide con BD: %s", res)
     return res
+
+
+# ------------------------------------------------------- exportación manual
+def nombre_archivo_turno(turno):
+    """Control_Caja_<DD-MM-AA>_<M|T|N>.xlsx"""
+    return f"Control_Caja_{_local(turno.abierto_en).strftime('%d-%m-%y')}_{inicial_turno(turno)}.xlsx"
+
+
+def exportar_turno_bytes(turno):
+    """Arma en memoria un .xlsx con la pestaña de ese turno (misma lógica y formato
+    que el Excel automático), leyendo todas las ventas cobradas desde la BD."""
+    wb = Workbook()
+    reemplazar_hoja(wb, nombre_hoja(turno, _todos_los_turnos()), turno, ventas_del_turno(turno))
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
 
 
 # --------------------------------------------------------------- disparadores
