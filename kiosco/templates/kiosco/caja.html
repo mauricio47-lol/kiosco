@@ -89,7 +89,7 @@
                     <div class="mb-2">
                         <div class="fw-semibold text-white lh-sm mb-1">{{ p.nombre }}</div>
                         <small class="text-secondary d-block font-monospace" style="font-size: 0.72rem;">
-                            {{ p.codigo_barras }}
+                            {{ p.codigo_barras|default:"Sin código" }}
                         </small>
                     </div>
                     <div class="d-flex justify-content-between align-items-end pt-2 border-top border-secondary-subtle">
@@ -248,7 +248,7 @@
 <script>
     const catalogo = JSON.parse(document.getElementById("catalogo-data").textContent);
     const mapaPorId = Object.fromEntries(catalogo.map(p => [p.id, p]));
-    const mapaPorCodigo = Object.fromEntries(catalogo.map(p => [p.codigo.toLowerCase(), p]));
+    const mapaPorCodigo = Object.fromEntries(catalogo.filter(p => p.codigo).map(p => [p.codigo.toLowerCase(), p]));
 
     const STORAGE_KEY = "gestor_kiosco_carrito";
     const NOMBRES_METODO = { EFECTIVO: "Efectivo", TRANSFERENCIA: "Transferencia", DEBITO: "Débito", CREDITO: "Crédito" };
@@ -639,11 +639,16 @@
         }
 
         const codigoUrl = params.get("codigo");
+        const idUrl = params.get("id");
         if (codigoUrl) {
             const prod = mapaPorCodigo[codigoUrl.trim().toLowerCase()];
             if (prod) agregarProducto(prod);
             window.history.replaceState({}, document.title, window.location.pathname);
-        }
+        } else if (idUrl) {
+            const prod = mapaPorId[idUrl];
+            if (prod) agregarProducto(prod);
+            window.history.replaceState({}, document.title, window.location.pathname);
+}
 
         carrito = carrito
             .filter(item => mapaPorId[item.id] && mapaPorId[item.id].stock > 0)

@@ -219,7 +219,7 @@ def vista_caja(request):
     catalogo_json = [
         {
             "id": str(p.id),
-            "codigo": p.codigo_barras,
+            "codigo": p.codigo_barras or "",
             "nombre": p.nombre,
             "categoria": p.categoria.nombre if p.categoria else "General",
             "precio": float(p.precio_venta),

@@ -34,17 +34,23 @@ class ProductoForm(forms.ModelForm):
                 attrs={"class": "form-control", "min": "0"}
             ),
             "codigo_barras": forms.TextInput(
-                attrs={"class": "form-control", "placeholder": "Código de barras"}
+                attrs={"class": "form-control", "placeholder": "Opcional"}
             ),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["categoria"].empty_label = "Sin categoría (General)"
+        self.fields["codigo_barras"].required = False
 
     def clean_codigo_barras(self):
-        codigo = self.cleaned_data["codigo_barras"].strip()
-        if Producto.objects.filter(codigo_barras=codigo).exists():
+        codigo = (self.cleaned_data.get("codigo_barras") or "").strip()
+        if not codigo:
+            return None
+        qs = Producto.objects.filter(codigo_barras=codigo)
+        if self.instance and self.instance.pk:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
             raise forms.ValidationError("Ya existe un producto con este código de barras.")
         return codigo
 
@@ -59,14 +65,3 @@ class ProductoForm(forms.ModelForm):
                 "El precio de venta no puede ser menor al precio de costo."
             )
         return cleaned_data
-
-    def clean_codigo_barras(self):
-        codigo = self.cleaned_data["codigo_barras"].strip()
-        qs = Producto.objects.filter(codigo_barras=codigo)
-        if self.instance and self.instance.pk:
-            qs = qs.exclude(pk=self.instance.pk)
-        if qs.exists():
-            raise forms.ValidationError("Ya existe un producto con este código de barras.")
-        return codigo
-
-

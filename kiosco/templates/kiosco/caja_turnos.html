@@ -112,11 +112,12 @@
                     <th class="ps-4">Turno</th>
                     <th>Abrió</th>
                     <th>Cerró</th>
-                    <th class="text-end">Esperado</th>
-                    <th class="text-end">Contado</th>
-                    <th class="text-end">Diferencia</th>
-                    <th>Observación</th>
-                    <th class="text-end pe-4">Acciones</th>
+                    <th class="text-end text-nowrap">Esperado</th>
+                    <th class="text-end text-nowrap">Contado</th>
+                    <th class="text-end text-nowrap">Retirado</th>
+                    <th class="text-end text-nowrap">Diferencia</th>
+                    <th class="text-center text-nowrap">Observación</th>
+                    <th class="text-end pe-4 text-nowrap">Acciones</th>
                 </tr>
             </thead>
             <tbody>
@@ -133,13 +134,15 @@
                     <td class="text-secondary small">{{ t.abierto_en|date:"d/m/Y H:i" }}</td>
                     <td class="text-secondary small">{% if t.cerrado_en %}{{ t.cerrado_en|date:"d/m/Y H:i" }}{% else %}—{% endif %}</td>
                     {% if t.estado == "ABIERTO" %}
-                    <td class="text-end text-secondary">—</td>
-                    <td class="text-end text-secondary">—</td>
-                    <td class="text-end text-secondary">—</td>
+                    <td class="text-end text-secondary text-nowrap">—</td>
+                    <td class="text-end text-secondary text-nowrap">—</td>
+                    <td class="text-end text-secondary text-nowrap">—</td>
+                    <td class="text-end text-secondary text-nowrap">—</td>
                     {% else %}
-                    <td class="text-end text-light">$ {{ t.total_esperado }}</td>
-                    <td class="text-end fw-bold text-white">$ {{ t.total_contado }}</td>
-                    <td class="text-end">
+                    <td class="text-end text-light text-nowrap">$ {{ t.total_esperado }}</td>
+                    <td class="text-end fw-bold text-white text-nowrap">$ {{ t.total_contado }}</td>
+                    <td class="text-end text-warning text-nowrap">$ {{ t.efectivo_retirado }}</td>
+                    <td class="text-end text-nowrap">
                         {% if t.diferencia == 0 %}
                         <span class="badge bg-success bg-opacity-25 text-success">$ 0</span>
                         {% elif t.diferencia > 0 %}
@@ -149,8 +152,23 @@
                         {% endif %}
                     </td>
                     {% endif %}
-                    <td class="text-secondary small">{{ t.observaciones|default:"—" }}</td>
-                    <td class="text-end pe-4">
+                    <td class="text-center text-nowrap">
+                        {% if t.observaciones %}
+                        <button type="button"
+                                class="btn btn-sm btn-outline-light btn-observacion"
+                                data-titulo="{{ t.get_nombre_display }} · {{ t.abierto_en|date:'d/m/Y H:i' }}"
+                                data-observacion="{{ t.observaciones }}">
+                            <i class="bi bi-chat-left-text me-1"></i> Ver
+                        </button>
+                        {% else %}
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary opacity-50"
+                                disabled>
+                            <i class="bi bi-chat-left-text me-1"></i> Ver
+                        </button>
+                        {% endif %}
+                    </td>
+                    <td class="text-end pe-4 text-nowrap">
                         <button type="button" class="btn btn-sm btn-outline-primary btn-detalle"
                                 data-url="{% url 'kiosco:detalle_turno' t.id %}"
                                 data-titulo="{{ t.get_nombre_display }} · {{ t.abierto_en|date:'d/m/Y H:i' }}">
@@ -160,13 +178,32 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="8" class="text-center text-secondary py-4 small">
+                    <td colspan="9" class="text-center text-secondary py-4 small">
                         No hay turnos en este período.
                     </td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
+    </div>
+</div>
+
+<!-- Modal: observación del turno -->
+<div class="modal fade" id="modalObservacion" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="obsTitulo">Observación</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="rounded p-3 text-light" id="obsCuerpo"
+                     style="background-color:#1e2631;border:1px solid #334155;white-space:pre-wrap;word-break:break-word;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -211,7 +248,7 @@
                 <label class="form-label fw-semibold mb-0" for="inputInicial">Efectivo con el que empezás</label>
                 <div class="form-text mb-2">Plata que hay en el cajón para dar cambio</div>
                 <input type="number" name="efectivo_inicial" id="inputInicial" class="form-control"
-                       step="0.01" min="0" value="{{ cambio_anterior|stringformat:'.2f' }}" required>
+                       step="0.01" min="0" placeholder="{{ cambio_anterior|stringformat:'.2f' }}" required>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancelar</button>
@@ -275,6 +312,17 @@
                     <span class="fw-bold fs-5 text-success" id="montoDiferencia">$ 0.00</span>
                 </div>
 
+                <div class="rounded p-3 mb-3" style="background-color:#1e2631;border:1px solid #334155;">
+                    <label class="form-label fw-semibold mb-0" for="inputEfRetirado">Dinero retirado de caja</label>
+                    <div class="form-text mb-2">Efectivo que te llevás al cerrar el turno (opcional)</div>
+                    <input type="number" name="efectivo_retirado" id="inputEfRetirado" class="form-control mb-2"
+                           step="0.01" min="0" placeholder="0.00">
+                    <div class="d-flex justify-content-between align-items-center small pt-2 border-top border-secondary-subtle">
+                        <span class="text-secondary">Queda en caja para el próximo turno:</span>
+                        <span class="fw-bold text-info" id="textoQuedaCaja">$ {{ efectivo_esperado|stringformat:'.2f' }}</span>
+                    </div>
+                </div>
+
                 <label class="form-label fw-semibold" for="inputObs">Observación (opcional)</label>
                 <input type="text" name="observaciones" id="inputObs" class="form-control" maxlength="255"
                        placeholder="Ej: quedó cambio para mañana...">
@@ -291,7 +339,7 @@
 
 {% block extra_js %}
 <script>
-    // Detalle de turno: carga la lista de productos vendidos en el modal
+    // Detalle de turno y modal de observación
     document.addEventListener("DOMContentLoaded", function () {
         const modalEl = document.getElementById("modalDetalle");
         const titulo = document.getElementById("detalleTitulo");
@@ -313,6 +361,18 @@
                 }
             });
         });
+
+        const modalObsEl = document.getElementById("modalObservacion");
+        const obsTitulo = document.getElementById("obsTitulo");
+        const obsCuerpo = document.getElementById("obsCuerpo");
+
+        document.querySelectorAll(".btn-observacion").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+                obsTitulo.textContent = "Observación · " + btn.dataset.titulo;
+                obsCuerpo.textContent = btn.dataset.observacion;
+                bootstrap.Modal.getOrCreateInstance(modalObsEl).show();
+            });
+        });
     });
 </script>
 
@@ -323,11 +383,17 @@
         const espTr = parseFloat("{{ transferencias_esperadas|stringformat:'.2f' }}") || 0;
         const inEf = document.getElementById("inputEfContado");
         const inTr = document.getElementById("inputTrContado");
+        const inRet = document.getElementById("inputEfRetirado");
         const texto = document.getElementById("textoDiferencia");
         const monto = document.getElementById("montoDiferencia");
+        const quedaCaja = document.getElementById("textoQuedaCaja");
 
         function actualizar() {
-            const dif = (parseFloat(inEf.value) || 0) + (parseFloat(inTr.value) || 0) - (espEf + espTr);
+            const efContado = parseFloat(inEf.value) || 0;
+            const trContado = parseFloat(inTr.value) || 0;
+            const efRetirado = parseFloat(inRet.value) || 0;
+            const dif = efContado + trContado - (espEf + espTr);
+
             if (Math.abs(dif) < 0.005) {
                 texto.textContent = "Caja cuadrada";
                 texto.className = "small text-success fw-semibold";
@@ -344,10 +410,20 @@
                 monto.textContent = "-$ " + Math.abs(dif).toFixed(2);
                 monto.className = "fw-bold fs-5 text-danger";
             }
+
+            const restante = efContado - efRetirado;
+            if (restante < 0) {
+                quedaCaja.textContent = "Retiro mayor al efectivo contado";
+                quedaCaja.className = "fw-bold text-danger";
+            } else {
+                quedaCaja.textContent = "$ " + restante.toFixed(2);
+                quedaCaja.className = "fw-bold text-info";
+            }
         }
 
         inEf.addEventListener("input", actualizar);
         inTr.addEventListener("input", actualizar);
+        inRet.addEventListener("input", actualizar);
         actualizar();
     });
 </script>

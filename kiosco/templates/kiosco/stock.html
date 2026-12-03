@@ -22,7 +22,7 @@
 <!-- Filtros en vivo: se aplican al escribir o al tocar cada control -->
 <div class="panel-oscuro p-3 mb-3">
     <div class="row g-2 align-items-center">
-        <div class="col-12 col-lg-5">
+        <div class="col-12 col-lg-4">
             <div class="input-group">
                 <span class="input-group-text border-end-0 text-secondary">
                     <i class="bi bi-search"></i>
@@ -43,7 +43,15 @@
         </div>
         <div class="col-auto">
             <input type="checkbox" class="btn-check" id="filtroBajo" autocomplete="off" {% if solo_alerta %}checked{% endif %}>
-            <label class="btn btn-outline-warning" for="filtroBajo"><i class="bi bi-exclamation-triangle me-1"></i> Stock bajo</label>
+            <label class="btn btn-outline-warning" for="filtroBajo">
+                <i class="bi bi-exclamation-triangle me-1"></i> Stock bajo
+            </label>
+        </div>
+        <div class="col-auto">
+            <input type="checkbox" class="btn-check" id="filtroSinStock" autocomplete="off" {% if request.GET.sin_stock == '1' %}checked{% endif %}>
+            <label class="btn btn-outline-danger" for="filtroSinStock">
+                <i class="bi bi-x-circle me-1"></i> Sin stock
+            </label>
         </div>
         <div class="col-auto">
             <button type="button" id="btnLimpiarProductos" class="btn btn-outline-secondary d-none">
@@ -72,15 +80,16 @@
                 {% for p in productos %}
                 <tr class="fila-producto"
                     data-nombre="{{ p.nombre }}"
-                    data-codigo="{{ p.codigo_barras }}"
+                    data-codigo="{{ p.codigo_barras|default:'' }}"
                     data-categoria-nombre="{{ p.categoria.nombre|default:'' }}"
                     data-categoria-id="{{ p.categoria.id|default:'' }}"
-                    data-bajo="{% if p.stock_actual <= p.stock_minimo %}1{% else %}0{% endif %}">
+                    data-bajo="{% if p.stock_actual > 0 and p.stock_actual <= p.stock_minimo %}1{% else %}0{% endif %}"
+                    data-sin-stock="{% if p.stock_actual == 0 %}1{% else %}0{% endif %}">
                     <td class="ps-3 py-3">
                         <div class="fw-semibold text-white">{{ p.nombre }}</div>
                         <small class="text-secondary">{{ p.categoria.nombre|default:"Sin categoría" }}</small>
                     </td>
-                    <td class="font-monospace text-light small">{{ p.codigo_barras }}</td>
+                    <td class="font-monospace text-light small">{{ p.codigo_barras|default:"—" }}</td>
                     <td class="text-secondary">$ {{ p.precio_costo }}</td>
                     <td class="fw-bold text-white">$ {{ p.precio_venta }}</td>
                     <td>
@@ -115,7 +124,7 @@
                                     data-bs-target="#modalEditarProducto"
                                     data-url="{% url 'kiosco:editar_producto' p.id %}"
                                     data-nombre="{{ p.nombre }}"
-                                    data-codigo="{{ p.codigo_barras }}"
+                                    data-codigo="{{ p.codigo_barras|default:'' }}"
                                     data-costo="{{ p.precio_costo|stringformat:'.2f' }}"
                                     data-venta="{{ p.precio_venta|stringformat:'.2f' }}"
                                     data-categoria="{{ p.categoria.id|default:'' }}"
@@ -124,7 +133,7 @@
                                 <i class="bi bi-pencil"></i> Editar
                             </button>
 
-                            <a href="{% url 'kiosco:caja' %}?codigo={{ p.codigo_barras }}"
+                            <a href="{% url 'kiosco:caja' %}{% if p.codigo_barras %}?codigo={{ p.codigo_barras }}{% else %}?id={{ p.id }}{% endif %}"
                                class="btn btn-sm btn-primary">Vender</a>
 
                             <form method="post" action="{% url 'kiosco:bajar_producto' p.id %}"
@@ -191,7 +200,7 @@
                             {{ form.nombre }}
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small text-light">Código de barras <span class="text-warning">*</span></label>
+                            <label class="form-label small text-light">Código de barras <span class="text-secondary">(opcional)</span></label>
                             {{ form.codigo_barras }}
                         </div>
 
@@ -276,8 +285,8 @@
                             <input type="text" name="nombre" id="edit_nombre" class="form-control" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small text-light">Código de barras <span class="text-warning">*</span></label>
-                            <input type="text" name="codigo_barras" id="edit_codigo" class="form-control" required>
+                            <label class="form-label small text-light">Código de barras <span class="text-secondary">(opcional)</span></label>
+                            <input type="text" name="codigo_barras" id="edit_codigo" class="form-control" placeholder="Sin código">
                         </div>
 
                         <div class="col-md-6">
@@ -409,7 +418,7 @@
 </script>
 
 <script>
-// --- 3. Filtros en vivo de Productos (texto + categoria + stock bajo) ---
+// --- 3. Filtros en vivo de Productos (texto + categoria + stock bajo + sin stock) ---
 (function () {
     var B = window.Buscador;
     var tbody = document.querySelector('#tablaProductos tbody');
@@ -417,6 +426,7 @@
     var inpQ = document.getElementById('filtroBusqueda');
     var selCat = document.getElementById('filtroCategoria');
     var chkBajo = document.getElementById('filtroBajo');
+    var chkSinStock = document.getElementById('filtroSinStock');
     var btnLimpiar = document.getElementById('btnLimpiarProductos');
     var contador = document.getElementById('contadorProductos');
 
@@ -435,12 +445,13 @@
     function aplicar() {
         var cat = selCat.value;
         var bajo = chkBajo.checked;
+        var sinStock = chkSinStock.checked;
         var base = datos.filter(function (d) {
             var okCat = !cat || (cat === '__sin' ? d.tr.dataset.categoriaId === '' : d.tr.dataset.categoriaId === cat);
             var okBajo = !bajo || d.tr.dataset.bajo === '1';
-            return okCat && okBajo;
+            var okSinStock = !sinStock || d.tr.dataset.sinStock === '1';
+            return okCat && okBajo && okSinStock;
         });
-        var enBase = new Set(base);
         var res = B.evaluar(inpQ.value, base, function (d) { return d.campos; });
         var visibles = res.filter(function (r) { return r.visible; });
         visibles.sort(function (a, b) { return (b.score - a.score) || (a.el.idx - b.el.idx); });
@@ -454,17 +465,25 @@
         sinRes.classList.toggle('d-none', visibles.length > 0);
 
         contador.textContent = visibles.length + ' de ' + datos.length + ' producto' + (datos.length === 1 ? '' : 's');
-        var hay = inpQ.value.trim() || cat || bajo;
+        var hay = inpQ.value.trim() || cat || bajo || sinStock;
         btnLimpiar.classList.toggle('d-none', !hay);
     }
 
     inpQ.addEventListener('input', aplicar);
     selCat.addEventListener('change', aplicar);
-    chkBajo.addEventListener('change', aplicar);
+    chkBajo.addEventListener('change', function () {
+        if (chkBajo.checked) chkSinStock.checked = false;
+        aplicar();
+    });
+    chkSinStock.addEventListener('change', function () {
+        if (chkSinStock.checked) chkBajo.checked = false;
+        aplicar();
+    });
     btnLimpiar.addEventListener('click', function () {
         inpQ.value = '';
         selCat.value = '';
         chkBajo.checked = false;
+        chkSinStock.checked = false;
         if (location.search) history.replaceState(null, '', location.pathname);
         aplicar();
         inpQ.focus();

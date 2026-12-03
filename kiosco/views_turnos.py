@@ -71,7 +71,7 @@ def _resumen_turno(turno):
 def vista_caja_turnos(request):
     turno = Turno.objects.filter(estado="ABIERTO").first()
     ultimo = Turno.objects.filter(estado="CERRADO").order_by("-cerrado_en").first()
-    cambio_anterior = ultimo.efectivo_contado if ultimo else CERO
+    cambio_anterior = ultimo.efectivo_en_caja_cierre if ultimo else CERO
 
     ahora = timezone.localtime()
     inicio_hoy = ahora.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -157,8 +157,19 @@ def cerrar_turno(request):
 
     efectivo_contado = _monto(request.POST.get("efectivo_contado", ""))
     transferencias_contadas = _monto(request.POST.get("transferencias_contadas", ""))
-    if efectivo_contado is None or transferencias_contadas is None:
+    retiro_raw = request.POST.get("efectivo_retirado", "").strip()
+    efectivo_retirado = _monto(retiro_raw if retiro_raw != "" else "0")
+
+    if (
+        efectivo_contado is None
+        or transferencias_contadas is None
+        or efectivo_retirado is None
+    ):
         messages.error(request, "Ingresá montos válidos (mayores o iguales a 0) en el arqueo.")
+        return redirect("kiosco:cierre")
+
+    if efectivo_retirado > efectivo_contado:
+        messages.error(request, "El dinero retirado no puede ser mayor al efectivo contado.")
         return redirect("kiosco:cierre")
 
     with transaction.atomic():
@@ -168,6 +179,7 @@ def cerrar_turno(request):
         turno.transferencias_esperadas = r["transferencias_esperadas"]
         turno.efectivo_contado = efectivo_contado
         turno.transferencias_contadas = transferencias_contadas
+        turno.efectivo_retirado = efectivo_retirado
         turno.diferencia = (efectivo_contado + transferencias_contadas) - (
             r["efectivo_esperado"] + r["transferencias_esperadas"]
         )

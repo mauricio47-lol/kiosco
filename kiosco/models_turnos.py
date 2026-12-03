@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.db import models
 from django.utils import timezone
@@ -27,6 +28,7 @@ class Turno(models.Model):
     transferencias_esperadas = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     efectivo_contado = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     transferencias_contadas = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    efectivo_retirado = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     diferencia = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     ganancia = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     observaciones = models.CharField(max_length=255, blank=True)
@@ -41,6 +43,10 @@ class Turno(models.Model):
     @property
     def total_contado(self):
         return self.efectivo_contado + self.transferencias_contadas
+
+    @property
+    def efectivo_en_caja_cierre(self):
+        return max(self.efectivo_contado - self.efectivo_retirado, Decimal("0.00"))
 
     def __str__(self):
         return f"{self.get_nombre_display()} ({self.get_estado_display()}) {self.abierto_en:%d/%m/%Y %H:%M}"

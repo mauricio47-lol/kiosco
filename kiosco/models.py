@@ -17,7 +17,7 @@ class Categoria(models.Model):
 
 class Producto(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    codigo_barras = models.CharField(max_length=50, unique=True, db_index=True)
+    codigo_barras = models.CharField(max_length=50, unique=True, db_index=True, blank=True, null=True)
     nombre = models.CharField(max_length=150)
     categoria = models.ForeignKey(
         Categoria,
@@ -37,7 +37,9 @@ class Producto(models.Model):
         ordering = ["nombre"]
 
     def __str__(self):
-        return f"{self.nombre} ({self.codigo_barras})"
+        if self.codigo_barras:
+            return f"{self.nombre} ({self.codigo_barras})"
+        return self.nombre
 
 
 class Venta(models.Model):
