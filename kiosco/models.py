@@ -30,6 +30,7 @@ class Producto(models.Model):
     precio_venta = models.DecimalField(max_digits=10, decimal_places=2)
     stock_actual = models.IntegerField(default=0)
     stock_minimo = models.IntegerField(default=5)
+    unidades_por_bulto = models.PositiveIntegerField(default=1, verbose_name='Unidades por caja/bulto')
     activo = models.BooleanField(default=True)
     updated_at = models.DateTimeField(auto_now=True)
 

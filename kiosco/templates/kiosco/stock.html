@@ -12,6 +12,9 @@
                 data-bs-toggle="modal" data-bs-target="#modalNuevoProducto">
             <i class="bi bi-plus-lg me-1"></i> + Nuevo producto
         </button>
+        <a href="{% url 'kiosco:reponer_stock' %}" class="btn btn-success fw-semibold px-3">
+            <i class="bi bi-truck me-1"></i> Reponer stock
+        </a>
         <div class="dropdown">
             <button type="button" class="btn btn-outline-secondary dropdown-toggle"
                     data-bs-toggle="dropdown" aria-expanded="false">
@@ -40,6 +43,28 @@
     </div>
 </div>
 
+<!-- Tarjetas resumen (se actualizan en vivo al ajustar stock) -->
+<div class="row g-3 mb-3">
+    <div class="col-12 col-md-4">
+        <div class="panel-oscuro p-3">
+            <div class="small text-secondary">Total de productos</div>
+            <div class="h3 fw-bold text-white mb-0" id="resTotal">{{ resumen.total }}</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="panel-oscuro p-3">
+            <div class="small text-secondary">Stock bajo</div>
+            <div class="h3 fw-bold text-warning mb-0" id="resBajo">{{ resumen.bajo }}</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="panel-oscuro p-3">
+            <div class="small text-secondary">Sin stock</div>
+            <div class="h3 fw-bold text-danger mb-0" id="resSin">{{ resumen.sin_stock }}</div>
+        </div>
+    </div>
+</div>
+
 <!-- Filtros en vivo: se aplican al escribir o al tocar cada control -->
 <div class="panel-oscuro p-3 mb-3">
     <div class="row g-2 align-items-center">
@@ -51,15 +76,17 @@
                 <input type="text" id="filtroBusqueda" value="{{ query }}" autocomplete="off"
                        class="form-control border-start-0 ps-0"
                        placeholder="Buscar por nombre, código de barras o categoría...">
+                <button type="button" id="btnBorrarBusqueda" class="btn btn-outline-secondary d-none"
+                        tabindex="-1" title="Borrar búsqueda (Esc)">×</button>
             </div>
         </div>
         <div class="col-12 col-md-6 col-lg-3">
             <select id="filtroCategoria" class="form-select">
                 <option value="">Todas las categorías</option>
                 {% for c in categorias %}
-                    <option value="{{ c.id }}">{{ c.nombre }}</option>
+                    <option value="{{ c.id }}" {% if categoria_sel == c.id|stringformat:'s' %}selected{% endif %}>{{ c.nombre }}</option>
                 {% endfor %}
-                <option value="__sin">Sin categoría</option>
+                <option value="__sin" {% if categoria_sel == '__sin' %}selected{% endif %}>Sin categoría</option>
             </select>
         </div>
         <div class="col-auto">
@@ -99,7 +126,7 @@
             </thead>
             <tbody>
                 {% for p in productos %}
-                <tr class="fila-producto"
+                <tr class="fila-producto" data-id="{{ p.id }}"
                     data-nombre="{{ p.nombre }}"
                     data-codigo="{{ p.codigo_barras|default:'' }}"
                     data-categoria-nombre="{{ p.categoria.nombre|default:'' }}"
@@ -113,16 +140,22 @@
                     <td class="font-monospace text-light small">{{ p.codigo_barras|default:"—" }}</td>
                     <td class="text-secondary">$ {{ p.precio_costo }}</td>
                     <td class="fw-bold text-white">$ {{ p.precio_venta }}</td>
-                    <td>
-                        {% if p.stock_actual == 0 %}
-                            <div class="fw-bold text-white">{{ p.stock_actual }} u.</div>
-                            <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Sin stock</span>
-                        {% elif p.stock_actual <= p.stock_minimo %}
-                            <div class="fw-bold text-warning">{{ p.stock_actual }} u.</div>
-                            <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle" style="font-size: 0.68rem;">Stock bajo</span>
-                        {% else %}
-                            <span class="fw-semibold text-light">{{ p.stock_actual }} u.</span>
-                        {% endif %}
+                    <td class="celda-stock">
+                        <button type="button" class="btn btn-link p-0 text-decoration-none text-start btn-ajuste"
+                                data-bs-toggle="modal" data-bs-target="#modalAjusteDirecto"
+                                data-url="{% url 'kiosco:ajustar_stock' p.id %}"
+                                data-nombre="{{ p.nombre }}" data-stock="{{ p.stock_actual }}"
+                                title="Ajustar stock">
+                            <span class="stock-num {% if p.stock_actual == 0 %}fw-bold text-white{% elif p.stock_actual <= p.stock_minimo %}fw-bold text-warning{% else %}fw-semibold text-light{% endif %}">{{ p.stock_actual }} u.</span>
+                            <i class="bi bi-pencil-square small text-secondary ms-1"></i>
+                        </button>
+                        <div class="stock-badge">
+                            {% if p.stock_actual == 0 %}
+                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Sin stock</span>
+                            {% elif p.stock_actual <= p.stock_minimo %}
+                                <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle" style="font-size: 0.68rem;">Stock bajo</span>
+                            {% endif %}
+                        </div>
                     </td>
                     <td class="text-end pe-3">
                         <div class="d-inline-flex align-items-center gap-1">
@@ -381,6 +414,48 @@
         </div>
     </div>
 </div>
+
+<!-- Modal Ajuste directo de stock -->
+<div class="modal fade" id="modalAjusteDirecto" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle py-2">
+                <div>
+                    <h6 class="modal-title fw-bold text-white mb-0">Ajustar stock</h6>
+                    <small class='text-secondary' id='ajusteNombre'></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class='small text-secondary mb-2'>Stock actual: <strong class='text-white' id='ajusteStock'>0</strong> u.</div>
+                <div class='btn-group w-100 mb-3' role='group'>
+                    <input type='radio' class='btn-check' name='modoAjuste' id='modoFijar' value='fijar' checked autocomplete='off'>
+                    <label class='btn btn-outline-primary btn-sm' for='modoFijar'>Fijar stock real</label>
+                    <input type='radio' class='btn-check' name='modoAjuste' id='modoDelta' value='delta' autocomplete='off'>
+                    <label class='btn btn-outline-primary btn-sm' for='modoDelta'>Sumar / restar</label>
+                </div>
+                <label class='form-label small text-light' id='ajusteEtiqueta'>Stock real contado</label>
+                <input type='text' inputmode='numeric' id='ajusteValor' class='form-control mb-2' autocomplete='off' placeholder='Ej: 4'>
+                <div class='small mb-3' id='ajustePreview' style='min-height: 1.2rem;'></div>
+                <label class='form-label small text-light'>Motivo <span class='text-secondary'>(opcional)</span></label>
+                <input type='text' id='ajusteMotivo' class='form-control' list='motivosAjuste' maxlength='100' autocomplete='off' placeholder='Ej: Recuento físico'>
+                <datalist id='motivosAjuste'>
+                    <option value='Recuento físico'></option>
+                    <option value='Vencido / rotura'></option>
+                    <option value='Consumo propio'></option>
+                    <option value='Error de carga'></option>
+                </datalist>
+                <div class='text-danger small mt-2 d-none' id='ajusteError'></div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle py-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" id="ajusteGuardar" class="btn btn-primary btn-sm fw-semibold px-3">Guardar ajuste</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id='toastStock' class='d-none' style='z-index: 2000;'></div>
 {% endblock %}
 
 {% block extra_js %}
@@ -431,7 +506,9 @@
 
         modalEditar.addEventListener("show.bs.modal", function (event) {
             const btn = event.relatedTarget;
-            formEditar.action = btn.dataset.url;
+            // Al guardar vuelve al listado con la misma busqueda y filtros (el filtrado es en vivo, lo arma el JS de abajo)
+            var volver = window.urlListadoActual ? window.urlListadoActual() : (location.pathname + location.search);
+            formEditar.action = btn.dataset.url + '?next=' + encodeURIComponent(volver);
             document.getElementById("edit_nombre").value = btn.dataset.nombre;
             document.getElementById("edit_codigo").value = btn.dataset.codigo;
             editCosto.value = btn.dataset.costo;
@@ -479,6 +556,7 @@
     var chkSinStock = document.getElementById('filtroSinStock');
     var btnLimpiar = document.getElementById('btnLimpiarProductos');
     var contador = document.getElementById('contadorProductos');
+    var btnX = document.getElementById('btnBorrarBusqueda');
 
     var datos = Array.prototype.map.call(tbody.querySelectorAll('tr.fila-producto'), function (tr, i) {
         return {
@@ -517,6 +595,7 @@
         contador.textContent = visibles.length + ' de ' + datos.length + ' producto' + (datos.length === 1 ? '' : 's');
         var hay = inpQ.value.trim() || cat || bajo || sinStock;
         btnLimpiar.classList.toggle('d-none', !hay);
+        btnX.classList.toggle('d-none', !inpQ.value);
     }
 
     inpQ.addEventListener('input', aplicar);
@@ -539,7 +618,230 @@
         inpQ.focus();
     });
 
+    function limpiarBusqueda() {
+        inpQ.value = '';
+        aplicar();
+        inpQ.focus();
+    }
+    btnX.addEventListener('click', limpiarBusqueda);
+    inpQ.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && inpQ.value) {
+            e.preventDefault();
+            limpiarBusqueda();
+        }
+    });
+
+    // URL del listado con el estado actual de busqueda/filtros (para volver tras editar)
+    window.urlListadoActual = function () {
+        var p = new URLSearchParams();
+        if (inpQ.value.trim()) p.set('q', inpQ.value.trim());
+        if (selCat.value) p.set('categoria', selCat.value);
+        if (chkBajo.checked) p.set('alerta', '1');
+        if (chkSinStock.checked) p.set('sin_stock', '1');
+        var qs = p.toString();
+        return location.pathname + (qs ? '?' + qs : '');
+    };
+    // Tras un ajuste AJAX: solo hace falta re-filtrar si hay un filtro por estado de stock activo
+    window.reaplicarFiltrosProductos = function () {
+        if (chkBajo.checked || chkSinStock.checked) aplicar();
+    };
+
     aplicar();
+})();
+</script>
+
+<script>
+// --- 4. Ajuste de stock sin recargar la pagina (fetch) + modal de ajuste directo ---
+(function () {
+    var tbody = document.querySelector('#tablaProductos tbody');
+    var csrf = document.querySelector('#formEditarProducto input[name=csrfmiddlewaretoken]').value;
+    var toastEl = document.getElementById('toastStock');
+    var timerToast = null;
+
+    function toast(texto, tipo) {
+        toastEl.className = 'position-fixed bottom-0 end-0 m-4 alert alert-' + (tipo || 'success') + ' py-2 px-3 shadow';
+        toastEl.textContent = texto;
+        clearTimeout(timerToast);
+        timerToast = setTimeout(function () { toastEl.classList.add('d-none'); }, 2600);
+    }
+
+    function pedir(url, datos) {
+        var fd = new FormData();
+        Object.keys(datos).forEach(function (k) { fd.append(k, datos[k]); });
+        return fetch(url, {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+            headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+        }).then(function (r) {
+            return r.json().catch(function () { return { ok: false, error: 'Respuesta inesperada del servidor.' }; });
+        });
+    }
+
+    function filaPorId(id) {
+        return Array.prototype.filter.call(tbody.querySelectorAll('tr.fila-producto'), function (x) {
+            return x.dataset.id === id;
+        })[0];
+    }
+
+    function aplicarRespuesta(d) {
+        var tr = filaPorId(d.producto_id);
+        if (tr) {
+            var num = tr.querySelector('.stock-num');
+            num.textContent = d.stock_actual + ' u.';
+            num.className = 'stock-num ' + (d.estado_clase === 'danger' ? 'fw-bold text-white'
+                : d.estado_clase === 'warning' ? 'fw-bold text-warning' : 'fw-semibold text-light');
+            var badge = tr.querySelector('.stock-badge');
+            badge.textContent = '';
+            if (d.estado_clase !== 'success') {
+                var s = document.createElement('span');
+                s.className = 'badge bg-' + d.estado_clase + ' bg-opacity-25 text-' + d.estado_clase + ' border border-' + d.estado_clase + '-subtle';
+                s.style.fontSize = '0.68rem';
+                s.textContent = d.estado_label;
+                badge.appendChild(s);
+            }
+            tr.dataset.bajo = d.estado_clase === 'warning' ? '1' : '0';
+            tr.dataset.sinStock = d.estado_clase === 'danger' ? '1' : '0';
+            tr.querySelector('.btn-ajuste').dataset.stock = d.stock_actual;
+            var btnEditar = tr.querySelector('[data-bs-target="#modalEditarProducto"]');
+            if (btnEditar) btnEditar.dataset.stock = d.stock_actual;
+            var inpRestar = tr.querySelector('form input[name=accion][value=restar]');
+            if (inpRestar) inpRestar.closest('form').querySelector('button').disabled = d.stock_actual <= 0;
+        }
+        if (d.resumen) {
+            document.getElementById('resTotal').textContent = d.resumen.total;
+            document.getElementById('resBajo').textContent = d.resumen.bajo;
+            document.getElementById('resSin').textContent = d.resumen.sin_stock;
+        }
+        if (window.reaplicarFiltrosProductos) window.reaplicarFiltrosProductos();
+    }
+
+    // Botones + y - de cada fila
+    tbody.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form.matches('form[action*="/productos/ajustar/"]')) return;
+        e.preventDefault();
+        var btn = form.querySelector('button');
+        btn.disabled = true;
+        pedir(form.action, { accion: form.querySelector('[name=accion]').value }).then(function (d) {
+            btn.disabled = false;
+            if (!d.ok) { toast(d.error || 'No se pudo ajustar el stock.', 'danger'); return; }
+            aplicarRespuesta(d);
+        }).catch(function () {
+            btn.disabled = false;
+            toast('Sin conexión con el servidor.', 'danger');
+        });
+    });
+
+    // Modal de ajuste directo
+    var modalEl = document.getElementById('modalAjusteDirecto');
+    var inpValor = document.getElementById('ajusteValor');
+    var inpMotivo = document.getElementById('ajusteMotivo');
+    var preview = document.getElementById('ajustePreview');
+    var errorEl = document.getElementById('ajusteError');
+    var btnGuardar = document.getElementById('ajusteGuardar');
+    var etiqueta = document.getElementById('ajusteEtiqueta');
+    var urlAjuste = '';
+    var stockAjuste = 0;
+
+    function modo() {
+        return document.getElementById('modoDelta').checked ? 'delta' : 'fijar';
+    }
+
+    function resultadoPrevisto() {
+        var txt = inpValor.value.trim();
+        var ok = modo() === 'fijar' ? /^[0-9]+$/.test(txt) : /^[+-]?[0-9]+$/.test(txt);
+        if (!ok) return null;
+        var v = parseInt(txt, 10);
+        return modo() === 'fijar' ? v : stockAjuste + v;
+    }
+
+    function actualizarPreview() {
+        errorEl.classList.add('d-none');
+        var nuevo = resultadoPrevisto();
+        if (nuevo === null) { preview.textContent = ''; return; }
+        var d = nuevo - stockAjuste;
+        preview.className = 'small mb-3 ' + (nuevo < 0 ? 'text-danger' : 'text-info');
+        preview.textContent = nuevo < 0 ? 'Quedaría en negativo.'
+            : 'Quedará en ' + nuevo + ' u. (' + (d > 0 ? '+' : '') + d + ')';
+    }
+
+    function actualizarModo() {
+        if (modo() === 'fijar') {
+            etiqueta.textContent = 'Stock real contado';
+            inpValor.placeholder = 'Ej: 4';
+        } else {
+            etiqueta.textContent = 'Cantidad a sumar (+) o restar (-)';
+            inpValor.placeholder = 'Ej: +24 o -3';
+        }
+        actualizarPreview();
+        inpValor.focus();
+    }
+
+    modalEl.addEventListener('show.bs.modal', function (ev) {
+        var b = ev.relatedTarget;
+        urlAjuste = b.dataset.url;
+        stockAjuste = parseInt(b.dataset.stock, 10) || 0;
+        document.getElementById('ajusteNombre').textContent = b.dataset.nombre;
+        document.getElementById('ajusteStock').textContent = stockAjuste;
+        document.getElementById('modoFijar').checked = true;
+        inpValor.value = '';
+        inpMotivo.value = '';
+        preview.textContent = '';
+        errorEl.classList.add('d-none');
+        etiqueta.textContent = 'Stock real contado';
+        inpValor.placeholder = 'Ej: 4';
+    });
+    modalEl.addEventListener('shown.bs.modal', function () { inpValor.focus(); });
+    document.getElementById('modoFijar').addEventListener('change', actualizarModo);
+    document.getElementById('modoDelta').addEventListener('change', actualizarModo);
+    inpValor.addEventListener('input', actualizarPreview);
+
+    function guardarAjuste() {
+        var nuevo = resultadoPrevisto();
+        if (nuevo === null) {
+            errorEl.textContent = 'Ingresá un número entero válido.';
+            errorEl.classList.remove('d-none');
+            return;
+        }
+        if (nuevo < 0) {
+            errorEl.textContent = 'El stock no puede quedar en negativo.';
+            errorEl.classList.remove('d-none');
+            return;
+        }
+        btnGuardar.disabled = true;
+        pedir(urlAjuste, { accion: modo(), valor: inpValor.value.trim(), motivo: inpMotivo.value.trim() }).then(function (d) {
+            btnGuardar.disabled = false;
+            if (!d.ok) {
+                errorEl.textContent = d.error || 'No se pudo guardar el ajuste.';
+                errorEl.classList.remove('d-none');
+                return;
+            }
+            aplicarRespuesta(d);
+            bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            toast(d.delta === 0 ? 'Sin cambios: el stock ya era ese valor.' : 'Stock actualizado a ' + d.stock_actual + ' u.', d.delta === 0 ? 'secondary' : 'success');
+        }).catch(function () {
+            btnGuardar.disabled = false;
+            errorEl.textContent = 'Sin conexión con el servidor.';
+            errorEl.classList.remove('d-none');
+        });
+    }
+    btnGuardar.addEventListener('click', guardarAjuste);
+    [inpValor, inpMotivo].forEach(function (el) {
+        el.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); guardarAjuste(); }
+        });
+    });
+
+    // Al editar un producto se recarga la pagina: conservar la posicion del scroll
+    document.getElementById('formEditarProducto').addEventListener('submit', function () {
+        sessionStorage.setItem('stockScrollY', String(window.scrollY));
+    });
+    var y = sessionStorage.getItem('stockScrollY');
+    if (y !== null) {
+        sessionStorage.removeItem('stockScrollY');
+        requestAnimationFrame(function () { window.scrollTo(0, parseInt(y, 10) || 0); });
+    }
 })();
 </script>
 {% endblock %}

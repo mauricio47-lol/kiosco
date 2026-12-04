@@ -1,13 +1,16 @@
 import json
+import uuid
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from .excel_caja import programar_actualizacion_por_venta
@@ -263,6 +266,7 @@ def vista_stock(request):
 
     query = request.GET.get("q", "").strip()
     solo_alerta = request.GET.get("alerta", "") == "1"
+    categoria_sel = request.GET.get("categoria", "").strip()
 
     # El filtrado (texto, categoria, stock bajo) se hace en vivo en el navegador (ver stock.html),
     # por eso se envian todos los productos activos y el buscador los ordena por relevancia.
@@ -282,36 +286,126 @@ def vista_stock(request):
             "query": query,
             "solo_alerta": solo_alerta,
             "stock_bajo_count": stock_bajo_count,
+            "categoria_sel": categoria_sel,
+            "resumen": _resumen_stock(),
         },
     )
 
 
+def _es_ajax(request):
+    return (
+        request.headers.get('x-requested-with') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('accept', '')
+    )
+
+
+def _next_seguro(request, default='kiosco:stock'):
+    """URL 'next' (POST o GET) solo si es interna; si no, la pantalla por defecto."""
+    destino = request.POST.get('next') or request.GET.get('next') or ''
+    if destino and url_has_allowed_host_and_scheme(
+        destino, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return destino
+    return reverse(default)
+
+
+def _resumen_stock():
+    activos = Producto.objects.filter(activo=True)
+    return {
+        'total': activos.count(),
+        'bajo': activos.filter(stock_actual__gt=0, stock_actual__lte=F('stock_minimo')).count(),
+        'sin_stock': activos.filter(stock_actual__lte=0).count(),
+    }
+
+
+def _estado_stock(stock, minimo):
+    if stock <= 0:
+        return 'Sin stock', 'danger'
+    if stock <= minimo:
+        return 'Stock bajo', 'warning'
+    return 'OK', 'success'
+
+
+def _entero_estricto(valor):
+    try:
+        d = Decimal(str(valor).strip().replace(',', '.'))
+    except (InvalidOperation, ValueError):
+        raise ValueError('Ingresá un número entero válido.')
+    if not d.is_finite() or d != d.to_integral_value():
+        raise ValueError('Ingresá un número entero válido.')
+    return int(d)
+
+
 @require_POST
 def ajustar_stock(request, producto_id):
-    producto = get_object_or_404(Producto, pk=producto_id, activo=True)
-    accion = request.POST.get("accion")
+    """Ajuste de stock: sumar/restar 1, fijar stock contado o sumar/restar una cantidad.
+    Si la petición es AJAX responde JSON; si es un formulario normal redirige."""
+    ajax = _es_ajax(request)
+    accion = request.POST.get('accion', '')
+    motivo = request.POST.get('motivo', '').strip()[:100]
 
-    if accion == "sumar":
-        delta = 1
-    elif accion == "restar" and producto.stock_actual > 0:
-        delta = -1
-    else:
-        return redirect("kiosco:stock")
+    try:
+        with transaction.atomic():
+            producto = get_object_or_404(
+                Producto.objects.select_for_update(), pk=producto_id, activo=True
+            )
+            stock = producto.stock_actual
 
-    with transaction.atomic():
-        Producto.objects.filter(pk=producto.pk).update(
-            stock_actual=F("stock_actual") + delta,
-            updated_at=timezone.now(),
-        )
-        MovimientoStock.objects.create(
-            producto=producto,
-            tipo="AJUSTE",
-            cantidad_delta=delta,
-            observacion="Ajuste rápido en pantalla de stock",
-        )
+            if accion == 'sumar':
+                delta = 1
+                observacion = 'Ajuste rápido en pantalla de stock'
+            elif accion == 'restar':
+                if stock <= 0:
+                    raise ValueError('No hay stock para descontar.')
+                delta = -1
+                observacion = 'Ajuste rápido en pantalla de stock'
+            elif accion == 'fijar':
+                nuevo = _entero_estricto(request.POST.get('valor', ''))
+                if nuevo < 0:
+                    raise ValueError('El stock contado no puede ser negativo.')
+                delta = nuevo - stock
+                observacion = f'Stock real contado (de {stock} a {nuevo})'
+            elif accion == 'delta':
+                delta = _entero_estricto(request.POST.get('valor', ''))
+                if stock + delta < 0:
+                    raise ValueError(f'El ajuste dejaría el stock en negativo (hay {stock} u.).')
+                observacion = 'Ajuste manual'
+            else:
+                raise ValueError('Acción de ajuste inválida.')
+
+            if motivo:
+                observacion = f'{observacion}: {motivo}'
+
+            if delta != 0:
+                producto.stock_actual = stock + delta
+                producto.save(update_fields=['stock_actual', 'updated_at'])
+                MovimientoStock.objects.create(
+                    producto=producto,
+                    tipo='AJUSTE',
+                    cantidad_delta=delta,
+                    observacion=observacion[:200],
+                )
+    except ValueError as e:
+        if ajax:
+            return JsonResponse({'ok': False, 'error': str(e)}, status=400)
+        messages.error(request, str(e))
+        return redirect(_next_seguro(request))
+
+    if delta != 0:
         programar_actualizacion_catalogo()
 
-    return redirect("kiosco:stock")
+    if ajax:
+        estado_label, estado_clase = _estado_stock(producto.stock_actual, producto.stock_minimo)
+        return JsonResponse({
+            'ok': True,
+            'producto_id': str(producto.pk),
+            'stock_actual': producto.stock_actual,
+            'delta': delta,
+            'estado_label': estado_label,
+            'estado_clase': estado_clase,
+            'resumen': _resumen_stock(),
+        })
+    return redirect(_next_seguro(request))
 
 
 @require_POST
@@ -338,7 +432,180 @@ def editar_producto(request, producto_id):
             for error in errors:
                 messages.error(request, f"No se pudo editar: {error}")
 
-    return redirect("kiosco:stock")
+    return redirect(_next_seguro(request))
+
+
+# ------------------------------------------------------------------ reposición de stock
+def _entero_en_rango(valor, etiqueta, minimo, maximo):
+    try:
+        n = _entero_estricto(valor)
+    except ValueError:
+        raise ValueError(f'{etiqueta}: ingresá un número entero válido.')
+    if n < minimo or n > maximo:
+        raise ValueError(f'{etiqueta} debe estar entre {minimo} y {maximo}.')
+    return n
+
+
+def _importe_positivo(valor, etiqueta):
+    try:
+        d = Decimal(str(valor).strip().replace(',', '.'))
+    except (InvalidOperation, ValueError):
+        raise ValueError(f'{etiqueta}: ingresá un importe válido.')
+    if not d.is_finite() or d <= 0 or d >= Decimal('100000000'):
+        raise ValueError(f'{etiqueta} debe ser mayor a 0 y menor a 100.000.000.')
+    return d
+
+
+def _plural(n, singular, plural):
+    return singular if n == 1 else plural
+
+
+def _procesar_linea_reposicion(linea, observacion):
+    """Aplica una línea del ticket de compra. Devuelve 'nuevo' o 'repuesto'.
+    Debe llamarse dentro de transaction.atomic()."""
+    cant = _entero_en_rango(linea.get('cant'), 'Cant. ticket', 1, 100000)
+    bulto = _entero_en_rango(linea.get('bulto') or 1, 'Unid. x bulto', 1, 100000)
+    total = _importe_positivo(linea.get('total'), 'Total pagado')
+    entran = cant * bulto
+    if entran > 1000000:
+        raise ValueError('entran demasiadas unidades en una sola línea (máximo 1.000.000).')
+    costo = (total / entran).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    detalle = f'Reposición: {cant} x {bulto} u. por $ {total:.2f}'
+    if observacion:
+        detalle = f'{detalle} - {observacion}'
+    detalle = detalle[:200]
+
+    if linea.get('nuevo'):
+        nombre = str(linea.get('nombre') or '').strip()[:150]
+        if not nombre:
+            raise ValueError('falta el nombre del producto nuevo.')
+        codigo = str(linea.get('codigo') or '').strip()[:50] or None
+        if codigo:
+            # codigo_barras es único en toda la tabla (también entre productos dados de baja)
+            existente = Producto.objects.filter(codigo_barras=codigo).first()
+            if existente:
+                baja = '' if existente.activo else ' (dado de baja)'
+                raise ValueError(f'el código de barras {codigo} ya pertenece a {existente.nombre}{baja}.')
+        venta = _importe_positivo(linea.get('precio_venta'), 'Precio de venta')
+        categoria = None
+        cat_id = str(linea.get('categoria') or '').strip()
+        if cat_id:
+            try:
+                categoria = Categoria.objects.filter(pk=uuid.UUID(cat_id)).first()
+            except ValueError:
+                categoria = None
+        minimo_raw = linea.get('stock_minimo')
+        minimo = _entero_en_rango(3 if minimo_raw in (None, '') else minimo_raw, 'Stock mínimo', 0, 1000000)
+        producto = Producto.objects.create(
+            codigo_barras=codigo,
+            nombre=nombre,
+            categoria=categoria,
+            precio_costo=costo,
+            precio_venta=venta,
+            stock_actual=entran,
+            stock_minimo=minimo,
+            unidades_por_bulto=bulto,
+            activo=True,
+        )
+        MovimientoStock.objects.create(
+            producto=producto, tipo='INGRESO', cantidad_delta=entran, observacion=detalle
+        )
+        return 'nuevo'
+
+    try:
+        pk = uuid.UUID(str(linea.get('id')))
+    except ValueError:
+        raise ValueError('producto inválido.')
+    producto = Producto.objects.select_for_update().filter(pk=pk, activo=True).first()
+    if producto is None:
+        raise ValueError('el producto ya no existe o fue dado de baja.')
+    campos = {
+        'stock_actual': F('stock_actual') + entran,
+        'precio_costo': costo,
+        'unidades_por_bulto': bulto,
+        'updated_at': timezone.now(),
+    }
+    venta_raw = linea.get('precio_venta')
+    if venta_raw not in (None, ''):
+        venta = _importe_positivo(venta_raw, 'Precio público')
+        if venta != producto.precio_venta:
+            campos['precio_venta'] = venta
+    Producto.objects.filter(pk=producto.pk).update(**campos)
+    MovimientoStock.objects.create(
+        producto=producto, tipo='INGRESO', cantidad_delta=entran, observacion=detalle
+    )
+    return 'repuesto'
+
+
+def _contexto_reposicion(lineas_previas=None, observacion=''):
+    productos = Producto.objects.filter(activo=True).select_related('categoria').order_by('nombre')
+    return {
+        'catalogo_json': [
+            {
+                'id': str(p.id),
+                'codigo': p.codigo_barras or '',
+                'nombre': p.nombre,
+                'categoria': p.categoria.nombre if p.categoria else 'General',
+                'costo': float(p.precio_costo),
+                'precio': float(p.precio_venta),
+                'stock': p.stock_actual,
+                'bulto': p.unidades_por_bulto or 1,
+            }
+            for p in productos
+        ],
+        'categorias_json': [{'id': str(c.id), 'nombre': c.nombre} for c in Categoria.objects.all()],
+        'lineas_previas': lineas_previas if isinstance(lineas_previas, list) else [],
+        'observacion_previa': observacion,
+    }
+
+
+def vista_reponer_stock(request):
+    if request.method == 'POST':
+        observacion = request.POST.get('observacion', '').strip()[:100]
+        try:
+            lineas = json.loads(request.POST.get('lineas_json', '[]'))
+        except json.JSONDecodeError:
+            lineas = None
+        if not isinstance(lineas, list):
+            messages.error(request, 'No se pudieron leer las líneas de la compra.')
+            return redirect('kiosco:reponer_stock')
+        if not lineas:
+            messages.warning(request, 'El ticket está vacío. Agregá al menos un producto.')
+            return redirect('kiosco:reponer_stock')
+
+        repuestos = creados = 0
+        try:
+            with transaction.atomic():
+                for i, linea in enumerate(lineas, start=1):
+                    if not isinstance(linea, dict):
+                        raise ValueError(f'Línea {i}: datos inválidos.')
+                    try:
+                        resultado = _procesar_linea_reposicion(linea, observacion)
+                    except ValueError as e:
+                        ref = f'Línea {i}'
+                        nombre = str(linea.get('nombre') or '').strip()
+                        if nombre:
+                            ref = f'{ref} ({nombre})'
+                        raise ValueError(f'{ref}: {e}')
+                    if resultado == 'nuevo':
+                        creados += 1
+                    else:
+                        repuestos += 1
+        except ValueError as e:
+            # Se revierte todo; se vuelve a mostrar el ticket cargado para no perderlo.
+            messages.error(request, f'No se pudo guardar la compra: {e}')
+            return render(
+                request, 'kiosco/reponer_stock.html', _contexto_reposicion(lineas, observacion)
+            )
+
+        programar_actualizacion_catalogo()
+        txt_rep = _plural(repuestos, 'producto repuesto', 'productos repuestos')
+        txt_nue = _plural(creados, 'producto nuevo dado de alta', 'productos nuevos dados de alta')
+        messages.success(request, f'Compra registrada: {repuestos} {txt_rep} y {creados} {txt_nue}.')
+        return redirect('kiosco:stock')
+
+    return render(request, 'kiosco/reponer_stock.html', _contexto_reposicion())
 
 
 @require_POST
