@@ -115,12 +115,12 @@ def titulo_turno(turno):
 def escribir_hoja(ws, turno, ventas):
     """Dibuja la hoja. `ventas`: lista de dicts
     {'total': Decimal, 'metodo_pago': str, 'items': [(nombre, cantidad), ...]}."""
-    ws.merge_cells("A3:F3")
+    ws.merge_cells("A3:G3")
     ws["A3"] = titulo_turno(turno)
     ws["A3"].font = Font(name="Calibri", size=12, bold=True)
     ws["A3"].alignment = CENTRO
 
-    for col, t in zip("ABCDEF", ["N°", "PRODUCTO", "PAGO EFECTIVO", "PAGO TRANSFERENCIA", "TOTAL", "MEDIO DE PAGO"]):
+    for col, t in zip("ABCDEFG", ["N°", "HORA", "PRODUCTO", "PAGO EFECTIVO", "PAGO TRANSFERENCIA", "TOTAL", "MEDIO DE PAGO"]):
         c = ws[f"{col}{FILA_ENCABEZADO}"]
         c.value, c.fill, c.border, c.alignment = t, GRIS, BORDE, CENTRO
         c.font = Font(name="Calibri", size=11, bold=True)
@@ -131,26 +131,27 @@ def escribir_hoja(ws, turno, ventas):
         efectivo = v["metodo_pago"] == "EFECTIVO"
         lineas = [f"-{n} x{_fmt_cant(q)}" for n, q in v["items"]]
         ws[f"A{r}"] = i + 1
-        ws[f"B{r}"] = "\n".join(lineas)
-        ws[f"C{r}"] = total if efectivo else None
-        ws[f"D{r}"] = None if efectivo else total
-        ws[f"E{r}"] = total
-        ws[f"F{r}"] = MEDIOS.get(v["metodo_pago"], str(v["metodo_pago"]).upper())
-        for col in "ABCDEF":
+        ws[f"B{r}"] = v.get("hora", "")
+        ws[f"C{r}"] = "\n".join(lineas)
+        ws[f"D{r}"] = total if efectivo else None
+        ws[f"E{r}"] = None if efectivo else total
+        ws[f"F{r}"] = total
+        ws[f"G{r}"] = MEDIOS.get(v["metodo_pago"], str(v["metodo_pago"]).upper())
+        for col in "ABCDEFG":
             c = ws[f"{col}{r}"]
             c.border = BORDE
             c.font = Font(name="Calibri", size=11)
             c.alignment = CENTRO
-        ws[f"B{r}"].alignment = Alignment(wrap_text=True, vertical="center", horizontal="left")
-        for col in "CDE":
+        ws[f"C{r}"].alignment = Alignment(wrap_text=True, vertical="center", horizontal="left")
+        for col in "DEF":
             ws[f"{col}{r}"].number_format = FMT_MONEDA
-        ws[f"F{r}"].fill = FILL_EFECTIVO if efectivo else FILL_DIGITAL
+        ws[f"G{r}"].fill = FILL_EFECTIVO if efectivo else FILL_DIGITAL
         ws.row_dimensions[r].height = max(15, 15 * max(len(lineas), 1))
 
     ultima = max(PRIMERA_FILA, PRIMERA_FILA + len(ventas) - 1)
-    resumen = [("H", "I", "TOTAL CAJA", f"=SUM(E{PRIMERA_FILA}:E{ultima})", AMARILLO),
-               ("J", "K", "EFECTIVO", f"=SUM(C{PRIMERA_FILA}:C{ultima})", CELESTE),
-               ("L", "M", "TRANSFERENCIA", f"=SUM(D{PRIMERA_FILA}:D{ultima})", CELESTE)]
+    resumen = [("I", "J", "TOTAL CAJA", f"=SUM(F{PRIMERA_FILA}:F{ultima})", AMARILLO),
+               ("K", "L", "EFECTIVO", f"=SUM(D{PRIMERA_FILA}:D{ultima})", CELESTE),
+               ("M", "N", "TRANSFERENCIA", f"=SUM(E{PRIMERA_FILA}:E{ultima})", CELESTE)]
     for a, b, titulo, formula, fill in resumen:
         ws.merge_cells(f"{a}5:{b}5")
         ws.merge_cells(f"{a}6:{b}6")
@@ -163,7 +164,7 @@ def escribir_hoja(ws, turno, ventas):
                 c.border, c.fill, c.alignment = BORDE, f, CENTRO
         ws[f"{a}5"].font = Font(name="Calibri", size=11, bold=True)
 
-    for col, w in zip("ABCDEFGHIJKLM", [6, 40, 20, 22, 16, 20, 4, 14, 14, 14, 14, 14, 14]):
+    for col, w in zip("ABCDEFGHIJKLMN", [7, 10, 40, 20, 22, 16, 20, 4, 14, 14, 14, 14, 14, 14]):
         ws.column_dimensions[col].width = w
     return ultima
 
@@ -200,7 +201,9 @@ def ventas_del_turno(turno):
     for d in (DetalleVenta.objects.filter(venta__in=cobradas)
               .select_related("producto").order_by("producto__nombre")):
         detalles.setdefault(d.venta_id, []).append((d.producto.nombre, d.cantidad))
-    return [{"total": v.total, "metodo_pago": v.metodo_pago, "items": detalles.get(v.pk, [])}
+    return [{"total": v.total, "metodo_pago": v.metodo_pago,
+             "hora": timezone.localtime(v.fecha_hora).strftime("%H:%M"),
+             "items": detalles.get(v.pk, [])}
             for v in ventas]
 
 
@@ -270,7 +273,7 @@ def cerrar_y_verificar(turno):
     for r in range(PRIMERA_FILA, ws.max_row + 1):
         if isinstance(ws[f"A{r}"].value, int):
             filas += 1
-            items += len([x for x in str(ws[f"B{r}"].value or "").split("\n") if x.startswith("-")])
+            items += len([x for x in str(ws[f"C{r}"].value or "").split("\n") if x.startswith("-")])
     res.update(filas_archivo=filas, items_archivo=items, filas_bd=esperadas, items_bd=items_bd,
                verificado=(filas == esperadas and items == items_bd))
     if not res["verificado"]:
