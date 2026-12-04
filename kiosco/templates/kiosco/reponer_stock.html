@@ -56,7 +56,7 @@
                         <th>Total pagado ($)</th>
                         <th>Entran</th>
                         <th>Costo unitario</th>
-                        <th>Precio público ($)</th>
+                        <th>Precio público ($) y Ganancia %</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -164,7 +164,10 @@
     function entran(f) { return (esEntero(f.cant, 1) && esEntero(f.bulto, 1)) ? Number(f.cant) * Number(f.bulto) : 0; }
     function costoUnit(f) { var e = entran(f); var t = num(f.total); return (e > 0 && t > 0) ? r2(t / e) : 0; }
     function filaPorKey(k) { return filas.filter(function (f) { return String(f.key) === String(k); })[0]; }
-    function trDe(f) { return tbody.querySelector('tr[data-key=' + f.key + ']'); }
+    // Sin selector CSS: un valor sin comillas que empieza con numero (data-key=1) es invalido en querySelector
+    function trDe(f) {
+        return Array.prototype.filter.call(tbody.children, function (tr) { return tr.dataset.key === String(f.key); })[0];
+    }
 
     function msg(texto, tipo) {
         clearTimeout(timerMsg);
@@ -328,8 +331,8 @@
         var precio = f.nuevo
             ? `<span class='small text-secondary fst-italic'>Se completa al confirmar</span>`
             : `<div class='d-flex gap-1' style='min-width:190px'>` +
-              `<input type='number' step='0.01' min='0' class='form-control form-control-sm' data-campo='venta' placeholder='$' value='${esc(f.venta)}'>` +
-              `<div class='input-group input-group-sm' style='max-width:96px'><input type='number' step='0.1' class='form-control' data-campo='pct' placeholder='%' value='${esc(f.pct)}'><span class='input-group-text'>%</span></div></div>`;
+              `<div><label class='form-label small text-secondary mb-0'>Precio ($)</label><input type='number' step='0.01' min='0' class='form-control form-control-sm' data-campo='venta' placeholder='$' value='${esc(f.venta)}'></div>` +
+              `<div style='max-width:116px'><label class='form-label small text-secondary mb-0'>Ganancia %</label><div class='input-group input-group-sm'><input type='number' step='0.1' class='form-control' data-campo='pct' placeholder='Ej: 50' value='${esc(f.pct)}'><span class='input-group-text'>%</span></div></div></div>`;
         return `<tr data-key='${f.key}'>` +
             `<td class='ps-3 py-3'>${prod}</td>` +
             `<td><input type='number' min='1' step='1' class='form-control form-control-sm' style='max-width:90px' data-campo='cant' value='${esc(f.cant)}'></td>` +
@@ -405,7 +408,7 @@
     function totales() {
         var t = filas.reduce(function (acc, f) { return acc + num(f.total); }, 0);
         document.getElementById('totalTicket').textContent = '$ ' + fmt(t);
-        btnConfirmar.disabled = filas.length === 0;
+        btnConfirmar.disabled = !filas.some(function (f) { return num(f.total) > 0; });
     }
 
     tbody.addEventListener('input', function (e) {
@@ -546,7 +549,7 @@
         var todoOk = true;
         var vistos = {};
         filas.filter(function (f) { return f.nuevo; }).forEach(function (f) {
-            var card = cuerpoNuevos.querySelector('[data-key=' + f.key + ']');
+            var card = Array.prototype.filter.call(cuerpoNuevos.children, function (c) { return c.dataset.key === String(f.key); })[0];
             var err = '';
             var cod = String(f.codigo || '').trim().toLowerCase();
             if (!String(f.nombre || '').trim()) err = 'Ingresá el nombre del producto.';
