@@ -105,6 +105,7 @@ def vista_inicio(request):
 
     productos_alerta_qs = Producto.objects.filter(
         activo=True,
+        es_combo=False,
         stock_actual__lte=F("stock_minimo"),
     ).order_by("stock_actual", "nombre")
 

@@ -92,6 +92,13 @@
                 <option value="__sin" {% if categoria_sel == '__sin' %}selected{% endif %}>Sin categoría</option>
             </select>
         </div>
+        <div class="col-12 col-md-6 col-lg-2">
+            <select id="filtroTipo" class="form-select" title="Tipo">
+                <option value="">Todos</option>
+                <option value="simples" {% if tipo_sel == 'simples' %}selected{% endif %}>Solo productos</option>
+                <option value="combos" {% if tipo_sel == 'combos' %}selected{% endif %}>Solo combos</option>
+            </select>
+        </div>
         <div class="col-auto">
             <input type="checkbox" class="btn-check" id="filtroBajo" autocomplete="off" {% if solo_alerta %}checked{% endif %}>
             <label class="btn btn-outline-warning" for="filtroBajo">

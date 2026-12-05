@@ -272,6 +272,15 @@ def anular_venta(request, venta_id):
     with transaction.atomic():
         detalles = DetalleVenta.objects.filter(venta=venta).select_related('producto')
         for detalle in detalles:
+            if detalle.producto.es_combo:
+                # Un combo no tiene stock propio: se devuelve a cada componente
+                ajustar_componentes_combo(
+                    detalle.producto,
+                    detalle.cantidad,
+                    'INGRESO',
+                    'Devolucion por anulacion Venta #' + str(venta.id)[:8],
+                )
+                continue
             Producto.objects.filter(pk=detalle.producto_id).update(
                 stock_actual=F('stock_actual') + detalle.cantidad,
                 updated_at=timezone.now(),

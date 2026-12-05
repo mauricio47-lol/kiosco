@@ -351,6 +351,11 @@ def importar_filas(filas):
         if prod is None:
             prod = Producto.objects.filter(nombre__iexact=nombre).first()
 
+        if prod is not None and prod.es_combo:
+            # Los combos no forman parte del respaldo: no se pisan al reimportar
+            omitidos += 1
+            continue
+
         if prod:
             anterior = prod.stock_actual
             prod.nombre, prod.codigo_barras = nombre, codigo
