@@ -218,7 +218,12 @@ def editar_venta(request, venta_id):
                 nueva = cantidades[d.id]
                 delta = nueva - d.cantidad
 
-                if delta != 0:
+                if delta != 0 and d.producto.es_combo:
+                    # Combo: el stock se mueve en los componentes (delta>0 = se venden mas)
+                    ajustar_componentes_combo(
+                        d.producto, -delta, 'AJUSTE', 'Edicion de venta #' + str(venta.id)[:8]
+                    )
+                elif delta != 0:
                     producto = Producto.objects.select_for_update().get(pk=d.producto_id)
                     if delta > 0 and producto.stock_actual < delta:
                         raise ValueError(

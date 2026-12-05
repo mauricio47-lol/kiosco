@@ -141,11 +141,23 @@
                     data-codigo="{{ p.codigo_barras|default:'' }}"
                     data-categoria-nombre="{{ p.categoria.nombre|default:'' }}"
                     data-categoria-id="{{ p.categoria.id|default:'' }}"
-                    data-bajo="{% if p.stock_actual > 0 and p.stock_actual <= p.stock_minimo %}1{% else %}0{% endif %}"
-                    data-sin-stock="{% if p.stock_actual == 0 %}1{% else %}0{% endif %}">
+                    data-detalle="{{ p.detalle_combo }}"
+                    data-combo="{% if p.es_combo %}1{% else %}0{% endif %}"
+                    data-bajo="{% if p.es_bajo %}1{% else %}0{% endif %}"
+                    data-sin-stock="{% if p.es_sin %}1{% else %}0{% endif %}">
                     <td class="ps-3 py-3">
-                        <div class="fw-semibold text-white">{{ p.nombre }}</div>
+                        <div class="fw-semibold text-white">{{ p.nombre }}{% if p.es_combo %} <span class="badge bg-info bg-opacity-25 text-info border border-info-subtle ms-1" style="font-size: 0.65rem;">COMBO</span>{% endif %}</div>
                         <small class="text-secondary">{{ p.categoria.nombre|default:"Sin categoría" }}</small>
+                        {% if p.es_combo %}
+                            <div class="small text-light">{{ p.detalle_combo|default:"Sin componentes" }}</div>
+                            {% if p.fecha_vencimiento_combo %}
+                                {% if p.combo_vencido %}
+                                    <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Vencido {{ p.fecha_vencimiento_combo|date:"d/m/y" }}</span>
+                                {% else %}
+                                    <span class="badge bg-info bg-opacity-25 text-info border border-info-subtle" style="font-size: 0.68rem;">Vence {{ p.fecha_vencimiento_combo|date:"d/m/y" }}</span>
+                                {% endif %}
+                            {% endif %}
+                        {% endif %}
                     </td>
                     <td class="font-monospace text-light small">{{ p.codigo_barras|default:"—" }}</td>
                     <td class="text-secondary">$ {{ p.precio_costo }}</td>

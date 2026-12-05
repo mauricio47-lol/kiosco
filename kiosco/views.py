@@ -185,6 +185,10 @@ def vista_caja(request):
 
                     if cantidad <= 0:
                         raise ValueError(f"Cantidad inválida para {producto.nombre}.")
+                    if producto.es_combo:
+                        # Una sola linea de detalle (el combo) y descuento de cada componente
+                        total_venta += vender_combo(venta, producto, cantidad)
+                        continue
                     if producto.stock_actual < cantidad:
                         raise ValueError(
                             f"Stock insuficiente para '{producto.nombre}' (disponible: {producto.stock_actual})."
