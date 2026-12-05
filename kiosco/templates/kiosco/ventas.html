@@ -434,5 +434,69 @@
         recalcularEdicion();
     });
 })();
+<script>
+// ---- Pago mixto en la edicion de ventas ----
+(function () {
+    var sel = document.getElementById('edit_metodo');
+    var bloque = document.getElementById('edit_bloque_mixto');
+    var inpEf = document.getElementById('edit_monto_efectivo');
+    var inpTr = document.getElementById('edit_monto_transferencia');
+    var aviso = document.getElementById('edit_mixto_aviso');
+    var totalEl = document.getElementById('edit_total');
+    var tabla = document.getElementById('edit_tabla_items');
+    var form = document.getElementById('formEditarVenta');
+    var btnGuardar = form.querySelector('button[type=submit]');
+
+    function r2(n) { return Math.round(n * 100) / 100; }
+    function val(i) { var v = parseFloat(String(i.value).replace(',', '.')); return isNaN(v) ? 0 : v; }
+    function esMixto() { return sel.value === 'MIXTO'; }
+    function totalActual() {
+        var m = /([0-9]+(?:\.[0-9]+)?)/.exec(totalEl.textContent || '');
+        return m ? r2(parseFloat(m[1])) : 0;
+    }
+    function validar() {
+        if (!esMixto()) { aviso.textContent = ''; btnGuardar.disabled = false; return true; }
+        var ef = val(inpEf), tr = val(inpTr), t = totalActual(), msg = '';
+        if (!(ef > 0 && tr > 0)) msg = 'Efectivo y transferencia deben ser mayores a 0.';
+        else if (Math.abs(r2(ef + tr) - t) > 0.01) msg = 'Efectivo + transferencia no coincide con el total ($ ' + t.toFixed(2) + ').';
+        aviso.textContent = msg || 'Los importes coinciden con el total.';
+        aviso.className = 'col-12 small ' + (msg ? 'text-warning' : 'text-success');
+        btnGuardar.disabled = !!msg;
+        return !msg;
+    }
+    function mostrar() {
+        bloque.classList.toggle('d-none', !esMixto());
+        validar();
+    }
+
+    sel.addEventListener('change', function () {
+        if (esMixto() && !(val(inpEf) > 0 && val(inpTr) > 0)) {
+            inpEf.value = ''; inpTr.value = '';
+            setTimeout(function () { inpEf.focus(); }, 50);
+        }
+        mostrar();
+    });
+    inpEf.addEventListener('input', function () {
+        inpTr.value = inpEf.value === '' ? '' : r2(totalActual() - val(inpEf)).toFixed(2);
+        validar();
+    });
+    inpTr.addEventListener('input', function () {
+        inpEf.value = inpTr.value === '' ? '' : r2(totalActual() - val(inpTr)).toFixed(2);
+        validar();
+    });
+    // Al cambiar cantidades (corre despues de recalcularEdicion): se mantiene el efectivo y se ajusta la transferencia
+    tabla.addEventListener('input', function () {
+        if (esMixto() && inpEf.value !== '') inpTr.value = r2(totalActual() - val(inpEf)).toFixed(2);
+        validar();
+    });
+    document.getElementById('modalEditarVenta').addEventListener('show.bs.modal', function (ev) {
+        var b = ev.relatedTarget;
+        var mixta = b && b.dataset.metodoCodigo === 'MIXTO';
+        inpEf.value = mixta ? (b.dataset.montoEfectivo || '') : '';
+        inpTr.value = mixta ? (b.dataset.montoTransferencia || '') : '';
+        mostrar();
+    });
+    form.addEventListener('submit', function (e) { if (!validar()) e.preventDefault(); });
+})();
 </script>
 {% endblock %}

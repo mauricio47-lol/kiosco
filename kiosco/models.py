@@ -108,6 +108,7 @@ class Venta(models.Model):
         ("TRANSFERENCIA", "Transferencia"),
         ("DEBITO", "Débito"),
         ("CREDITO", "Crédito"),
+        ("MIXTO", "Mixto (Efectivo + Transf.)"),
     ]
     ESTADOS = [
         ("COBRADA", "Cobrada"),
@@ -118,6 +119,9 @@ class Venta(models.Model):
     fecha_hora = models.DateTimeField(auto_now_add=True)
     total = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     metodo_pago = models.CharField(max_length=20, choices=METODOS_PAGO, default="EFECTIVO")
+    # Desglose exacto del cobro: efectivo + transferencia (o digital) == total
+    monto_efectivo = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    monto_transferencia = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     estado = models.CharField(max_length=15, choices=ESTADOS, default="COBRADA")
     sincronizado = models.BooleanField(default=False)
 
@@ -126,6 +130,25 @@ class Venta(models.Model):
 
     def __str__(self):
         return f"Venta {str(self.id)[:8]} - ${self.total}"
+
+    def sincronizar_montos(self):
+        """Pagos simples: efectivo => todo efectivo; cualquier otro medio => todo digital.
+        En MIXTO los montos los define quien cobra (se validan en las vistas)."""
+        if self.metodo_pago == "MIXTO":
+            return
+        total = Decimal(str(self.total or 0))
+        if self.metodo_pago == "EFECTIVO":
+            self.monto_efectivo, self.monto_transferencia = total, Decimal("0.00")
+        else:
+            self.monto_efectivo, self.monto_transferencia = Decimal("0.00"), total
+
+    def save(self, *args, **kwargs):
+        if self.metodo_pago != "MIXTO":
+            self.sincronizar_montos()
+            campos = kwargs.get("update_fields")
+            if campos is not None:
+                kwargs["update_fields"] = set(campos) | {"monto_efectivo", "monto_transferencia"}
+        super().save(*args, **kwargs)
 
 
 class DetalleVenta(models.Model):

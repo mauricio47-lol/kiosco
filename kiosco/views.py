@@ -49,19 +49,20 @@ def _calcular_resumen_dia(fecha_obj):
     anuladas_count = ventas_dia.filter(estado="ANULADA").count()
 
     totales = cobradas.aggregate(
-        efectivo=Sum("total", filter=Q(metodo_pago="EFECTIVO")),
-        transferencia=Sum("total", filter=Q(metodo_pago="TRANSFERENCIA")),
+        efectivo=Sum("monto_efectivo"),
+        digital=Sum("monto_transferencia"),
         debito=Sum("total", filter=Q(metodo_pago="DEBITO")),
         credito=Sum("total", filter=Q(metodo_pago="CREDITO")),
         general=Sum("total"),
     )
 
     total_efectivo = totales["efectivo"] or Decimal("0.00")
-    total_transferencia = totales["transferencia"] or Decimal("0.00")
+    total_digital = totales["digital"] or Decimal("0.00")
     total_debito = totales["debito"] or Decimal("0.00")
     total_credito = totales["credito"] or Decimal("0.00")
     total_vendido = totales["general"] or Decimal("0.00")
-    total_digital = total_transferencia + total_debito + total_credito
+    # Transferencia = lo digital que no es debito/credito (incluye la parte transferida de los pagos mixtos)
+    total_transferencia = total_digital - total_debito - total_credito
 
     margen_expr = ExpressionWrapper(
         (F("precio_unitario") - F("producto__precio_costo")) * F("cantidad"),

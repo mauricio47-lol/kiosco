@@ -119,7 +119,13 @@ def vista_ventas(request):
 
     cobradas_qs = base.filter(estado='COBRADA')
     cantidad_cobradas = cobradas_qs.count()
-    total_recaudado = cobradas_qs.aggregate(t=Sum('total'))['t'] or Decimal('0.00')
+    # Las ventas mixtas aportan su parte a cada total (efectivo / transferencia)
+    agregados = cobradas_qs.aggregate(
+        t=Sum('total'), ef=Sum('monto_efectivo'), tr=Sum('monto_transferencia')
+    )
+    total_recaudado = agregados['t'] or Decimal('0.00')
+    total_efectivo = agregados['ef'] or Decimal('0.00')
+    total_transferencia = agregados['tr'] or Decimal('0.00')
 
     # Las anuladas se ocultan por defecto; solo aparecen si se pide con el boton
     ventas_qs = base if mostrar_anuladas else cobradas_qs

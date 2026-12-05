@@ -220,6 +220,17 @@
                                 <span class="fw-semibold text-white" id="asigNombre"></span>
                                 <span class="fw-bold text-white" id="asigMonto"></span>
                             </div>
+                            <div id="bloqueMixto" class="row g-2 align-items-end mt-2 d-none">
+                                <div class="col-6">
+                                    <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;">Efectivo ($)</label>
+                                    <input type="number" id="mixtoEfectivo" name="monto_efectivo" form="formCobrar" class="form-control form-control-sm" placeholder="0" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;">Transferencia ($)</label>
+                                    <input type="number" id="mixtoTransferencia" name="monto_transferencia" form="formCobrar" class="form-control form-control-sm" placeholder="0" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="col-12 small" id="mixtoAviso" style="min-height: 1.2rem;"></div>
+                            </div>
                             <div id="bloqueVuelto" class="row g-2 align-items-center mt-2 d-none">
                                 <div class="col-6">
                                     <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;">Paga con ($)</label>
