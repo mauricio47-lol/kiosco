@@ -283,11 +283,12 @@ def vista_stock(request):
 
     # El filtrado (texto, categoria, stock bajo) se hace en vivo en el navegador (ver stock.html),
     # por eso se envian todos los productos activos y el buscador los ordena por relevancia.
-    productos = Producto.objects.filter(activo=True).select_related("categoria")
+    productos = productos_activos_con_estado()
+    tipo_sel = request.GET.get("tipo", "").strip()
+    if tipo_sel not in ("simples", "combos"):
+        tipo_sel = ""
 
-    stock_bajo_count = Producto.objects.filter(
-        activo=True, stock_actual__lte=F("stock_minimo")
-    ).count()
+    stock_bajo_count = sum(1 for p in productos if p.es_bajo)
 
     return render(
         request,
@@ -300,6 +301,7 @@ def vista_stock(request):
             "solo_alerta": solo_alerta,
             "stock_bajo_count": stock_bajo_count,
             "categoria_sel": categoria_sel,
+            "tipo_sel": tipo_sel,
             "resumen": _resumen_stock(),
         },
     )

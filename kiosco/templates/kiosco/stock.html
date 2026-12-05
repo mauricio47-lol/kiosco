@@ -191,9 +191,11 @@
                                 <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle" style="font-size: 0.68rem;">Stock bajo</span>
                             {% endif %}
                         </div>
+                        {% endif %}
                     </td>
                     <td class="text-end pe-3">
                         <div class="d-inline-flex align-items-center gap-1">
+                            {% if not p.es_combo %}
                             <form method="post" action="{% url 'kiosco:ajustar_stock' p.id %}">
                                 {% csrf_token %}
                                 <input type="hidden" name="accion" value="restar">
@@ -206,7 +208,13 @@
                                 <button type="submit" class="btn btn-sm btn-outline-secondary px-2"
                                         title="Sumar 1">+</button>
                             </form>
+                            {% endif %}
 
+                            {% if p.es_combo %}
+                            <a href="{% url 'kiosco:editar_combo' p.id %}" class="btn btn-sm btn-outline-light ms-1 btn-editar-combo">
+                                <i class="bi bi-pencil"></i> Editar
+                            </a>
+                            {% else %}
                             <button type="button"
                                     class="btn btn-sm btn-outline-light ms-1"
                                     data-bs-toggle="modal"
@@ -221,6 +229,7 @@
                                     data-minimo="{{ p.stock_minimo }}">
                                 <i class="bi bi-pencil"></i> Editar
                             </button>
+                            {% endif %}
 
                             <a href="{% url 'kiosco:caja' %}{% if p.codigo_barras %}?codigo={{ p.codigo_barras }}{% else %}?id={{ p.id }}{% endif %}"
                                class="btn btn-sm btn-primary">Vender</a>
