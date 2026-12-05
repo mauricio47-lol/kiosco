@@ -893,5 +893,36 @@
         requestAnimationFrame(function () { window.scrollTo(0, parseInt(y, 10) || 0); });
     }
 })();
+<script>
+// --- 5. Filtro por tipo (productos / combos) y enlace Editar de los combos ---
+(function () {
+    var selTipo = document.getElementById('filtroTipo');
+    var inpQ = document.getElementById('filtroBusqueda');
+    var btnLimpiar = document.getElementById('btnLimpiarProductos');
+    if (!selTipo || !inpQ) return;
+
+    // Reutiliza el re-filtrado en vivo de la seccion 3 disparando su evento 'input'
+    function refiltrar() { inpQ.dispatchEvent(new Event('input')); }
+    selTipo.addEventListener('change', refiltrar);
+    btnLimpiar.addEventListener('click', function () {
+        if (selTipo.value) { selTipo.value = ''; refiltrar(); }
+    });
+
+    // El tipo tambien forma parte de la URL del listado (para volver tras editar)
+    var urlBase = window.urlListadoActual;
+    window.urlListadoActual = function () {
+        var u = urlBase ? urlBase() : (location.pathname + location.search);
+        if (!selTipo.value) return u;
+        return u + (u.indexOf('?') === -1 ? '?' : '&') + 'tipo=' + encodeURIComponent(selTipo.value);
+    };
+
+    // Editar combo: conserva ?next= igual que los productos simples
+    document.querySelectorAll('a.btn-editar-combo').forEach(function (a) {
+        var href0 = a.getAttribute('href');
+        a.addEventListener('click', function () {
+            a.setAttribute('href', href0 + '?next=' + encodeURIComponent(window.urlListadoActual()));
+        });
+    });
+})();
 </script>
 {% endblock %}

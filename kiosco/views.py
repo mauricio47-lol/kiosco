@@ -550,7 +550,7 @@ def _procesar_linea_reposicion(linea, observacion):
 
 
 def _contexto_reposicion(lineas_previas=None, observacion=''):
-    productos = Producto.objects.filter(activo=True).select_related('categoria').order_by('nombre')
+    productos = Producto.objects.filter(activo=True, es_combo=False).select_related('categoria').order_by('nombre')
     return {
         'catalogo_json': [
             {
