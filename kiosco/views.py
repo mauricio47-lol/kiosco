@@ -22,6 +22,7 @@ from .combos_utils import (
     vender_combo,
 )
 from .forms import ProductoForm
+from .pago_mixto import parsear_montos_mixto
 from .models import (
     Categoria,
     CierreCaja,

@@ -166,6 +166,17 @@
                             {% endfor %}
                         </select>
                     </div>
+                    <div id="edit_bloque_mixto" class="row g-2 mb-3 d-none" style="max-width: 460px;">
+                        <div class="col-6">
+                            <label class="form-label small text-light">Efectivo ($)</label>
+                            <input type="number" name="monto_efectivo" id="edit_monto_efectivo" class="form-control form-control-sm" min="0" step="0.01" inputmode="decimal">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small text-light">Transferencia ($)</label>
+                            <input type="number" name="monto_transferencia" id="edit_monto_transferencia" class="form-control form-control-sm" min="0" step="0.01" inputmode="decimal">
+                        </div>
+                        <div class="col-12 small" id="edit_mixto_aviso"></div>
+                    </div>
                     <table class="table table-sm table-kiosco align-middle mb-2">
                         <thead class="text-secondary small">
                             <tr>

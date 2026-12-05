@@ -129,14 +129,21 @@ def escribir_hoja(ws, turno, ventas):
         r = PRIMERA_FILA + i
         total = float(v["total"])
         efectivo = v["metodo_pago"] == "EFECTIVO"
+        if "monto_efectivo" in v:
+            m_ef, m_tr = float(v["monto_efectivo"]), float(v["monto_transferencia"])
+        else:  # compatibilidad: ventas armadas sin desglose
+            m_ef, m_tr = (total, 0.0) if efectivo else (0.0, total)
         lineas = [f"-{n} x{_fmt_cant(q)}" for n, q in v["items"]]
         ws[f"A{r}"] = i + 1
         ws[f"B{r}"] = v.get("hora", "")
         ws[f"C{r}"] = "\n".join(lineas)
-        ws[f"D{r}"] = total if efectivo else None
-        ws[f"E{r}"] = None if efectivo else total
+        ws[f"D{r}"] = m_ef if m_ef > 0 else None
+        ws[f"E{r}"] = m_tr if m_tr > 0 else None
         ws[f"F{r}"] = total
-        ws[f"G{r}"] = MEDIOS.get(v["metodo_pago"], str(v["metodo_pago"]).upper())
+        ws[f"G{r}"] = (
+            "Mixto" if v["metodo_pago"] == "MIXTO"
+            else MEDIOS.get(v["metodo_pago"], str(v["metodo_pago"]).upper())
+        )
         for col in "ABCDEFG":
             c = ws[f"{col}{r}"]
             c.border = BORDE

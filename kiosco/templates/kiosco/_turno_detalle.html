@@ -57,6 +57,7 @@
                     <span class="badge bg-success bg-opacity-25 text-success">{{ d.venta.get_metodo_pago_display }}</span>
                     {% else %}
                     <span class="badge bg-info bg-opacity-25 text-info">{{ d.venta.get_metodo_pago_display }}</span>
+                    {% if d.venta.metodo_pago == "MIXTO" %}<div class="small text-secondary">Ef: $ {{ d.venta.monto_efectivo }} · Tr: $ {{ d.venta.monto_transferencia }}</div>{% endif %}
                     {% endif %}
                 </td>
             </tr>

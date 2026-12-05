@@ -45,8 +45,8 @@ def _resumen_turno(turno):
     """
     ventas = _ventas_del_turno(turno)
     totales = ventas.aggregate(
-        efectivo=Sum("total", filter=Q(metodo_pago="EFECTIVO")),
-        transferencias=Sum("total", filter=~Q(metodo_pago="EFECTIVO")),
+        efectivo=Sum("monto_efectivo"),
+        transferencias=Sum("monto_transferencia"),
     )
     efectivo = totales["efectivo"] or CERO
     transferencias = totales["transferencias"] or CERO
