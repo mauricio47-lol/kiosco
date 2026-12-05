@@ -233,7 +233,8 @@ def vista_caja(request):
             messages.error(request, f"No se pudo completar la venta: {e}")
             return redirect("kiosco:caja")
 
-    productos = Producto.objects.filter(activo=True).select_related("categoria").order_by("nombre")
+    # Incluye combos vigentes (con stock_disponible como stock); excluye los vencidos
+    productos = productos_para_caja()
     catalogo_json = [
         {
             "id": str(p.id),
@@ -242,6 +243,7 @@ def vista_caja(request):
             "categoria": p.categoria.nombre if p.categoria else "General",
             "precio": float(p.precio_venta),
             "stock": p.stock_actual,
+            "combo": p.es_combo,
         }
         for p in productos
     ]

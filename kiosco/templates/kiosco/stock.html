@@ -163,6 +163,19 @@
                     <td class="text-secondary">$ {{ p.precio_costo }}</td>
                     <td class="fw-bold text-white">$ {{ p.precio_venta }}</td>
                     <td class="celda-stock">
+                        {% if p.es_combo %}
+                        {# El stock de un combo depende de sus componentes: solo lectura #}
+                        <span class="stock-num {% if p.es_sin %}fw-bold text-white{% else %}fw-semibold text-light{% endif %}" title="Unidades que se pueden armar con el stock actual de los componentes">{{ p.stock_vis }} u.</span>
+                        <div class="stock-badge">
+                            {% if p.combo_vencido %}
+                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Vencido</span>
+                            {% elif p.es_sin %}
+                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Sin stock</span>
+                            {% elif p.es_bajo %}
+                                <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle" style="font-size: 0.68rem;">Stock bajo</span>
+                            {% endif %}
+                        </div>
+                        {% else %}
                         <button type="button" class="btn btn-link p-0 text-decoration-none text-start btn-ajuste"
                                 data-bs-toggle="modal" data-bs-target="#modalAjusteDirecto"
                                 data-url="{% url 'kiosco:ajustar_stock' p.id %}"

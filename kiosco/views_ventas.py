@@ -138,7 +138,9 @@ def vista_ventas(request):
             'cantidad': d.cantidad,
             'precio_unitario': float(d.precio_unitario),
             'subtotal': float(d.subtotal),
-            'maximo': d.cantidad + d.producto.stock_actual,
+            'maximo': d.cantidad + (
+                d.producto.stock_disponible if d.producto.es_combo else d.producto.stock_actual
+            ),
         })
 
     for v in ventas:
