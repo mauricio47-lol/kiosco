@@ -325,12 +325,8 @@ def _next_seguro(request, default='kiosco:stock'):
 
 
 def _resumen_stock():
-    activos = Producto.objects.filter(activo=True)
-    return {
-        'total': activos.count(),
-        'bajo': activos.filter(stock_actual__gt=0, stock_actual__lte=F('stock_minimo')).count(),
-        'sin_stock': activos.filter(stock_actual__lte=0).count(),
-    }
+    # Incluye combos (estado segun stock_disponible y vencimiento)
+    return resumen_stock()
 
 
 def _estado_stock(stock, minimo):

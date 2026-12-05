@@ -622,7 +622,12 @@
             var okCat = !cat || (cat === '__sin' ? d.tr.dataset.categoriaId === '' : d.tr.dataset.categoriaId === cat);
             var okBajo = !bajo || d.tr.dataset.bajo === '1';
             var okSinStock = !sinStock || d.tr.dataset.sinStock === '1';
-            return okCat && okBajo && okSinStock;
+            var okTipo = true;
+            var selTipoEl = document.getElementById('filtroTipo');
+            if (selTipoEl && selTipoEl.value) {
+                okTipo = selTipoEl.value === 'combos' ? d.tr.dataset.combo === '1' : d.tr.dataset.combo !== '1';
+            }
+            return okCat && okBajo && okSinStock && okTipo;
         });
         var res = B.evaluar(inpQ.value, base, function (d) { return d.campos; });
         var visibles = res.filter(function (r) { return r.visible; });
@@ -637,7 +642,8 @@
         sinRes.classList.toggle('d-none', visibles.length > 0);
 
         contador.textContent = visibles.length + ' de ' + datos.length + ' producto' + (datos.length === 1 ? '' : 's');
-        var hay = inpQ.value.trim() || cat || bajo || sinStock;
+        var tipoActivo = document.getElementById('filtroTipo') ? document.getElementById('filtroTipo').value : '';
+        var hay = inpQ.value.trim() || cat || bajo || sinStock || tipoActivo;
         btnLimpiar.classList.toggle('d-none', !hay);
         btnX.classList.toggle('d-none', !inpQ.value);
     }
