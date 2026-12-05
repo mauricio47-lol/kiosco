@@ -12,6 +12,9 @@
                 data-bs-toggle="modal" data-bs-target="#modalNuevoProducto">
             <i class="bi bi-plus-lg me-1"></i> + Nuevo producto
         </button>
+        <a href="{% url 'kiosco:crear_combo' %}" class="btn btn-info fw-semibold px-3">
+            <i class="bi bi-boxes me-1"></i> + Nuevo combo
+        </a>
         <a href="{% url 'kiosco:reponer_stock' %}" class="btn btn-success fw-semibold px-3">
             <i class="bi bi-truck me-1"></i> Reponer stock
         </a>

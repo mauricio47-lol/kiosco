@@ -32,6 +32,10 @@ class Producto(models.Model):
     stock_minimo = models.IntegerField(default=5)
     unidades_por_bulto = models.PositiveIntegerField(default=1, verbose_name='Unidades por caja/bulto')
     activo = models.BooleanField(default=True)
+    es_combo = models.BooleanField(default=False, verbose_name="Es combo")
+    fecha_vencimiento_combo = models.DateField(
+        null=True, blank=True, verbose_name="Vencimiento del combo (opcional)"
+    )
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -41,6 +45,59 @@ class Producto(models.Model):
         if self.codigo_barras:
             return f"{self.nombre} ({self.codigo_barras})"
         return self.nombre
+
+    # ---- Combos / promociones (un combo no tiene stock propio: usa el de sus componentes) ----
+    @property
+    def combo_vencido(self):
+        return bool(
+            self.es_combo
+            and self.fecha_vencimiento_combo
+            and timezone.localdate() > self.fecha_vencimiento_combo
+        )
+
+    @property
+    def stock_disponible(self):
+        if not self.es_combo:
+            return self.stock_actual
+        if self.combo_vencido:
+            return 0
+        items = list(self.items_combo.all())
+        if not items:
+            return 0
+        return max(0, min(item.producto.stock_actual // max(item.cantidad, 1) for item in items))
+
+    @property
+    def costo_calculado(self):
+        if not self.es_combo:
+            return self.precio_costo
+        from decimal import Decimal
+
+        return sum(
+            ((item.producto.precio_costo or Decimal("0")) * item.cantidad for item in self.items_combo.all()),
+            Decimal("0"),
+        )
+
+    @property
+    def precio_individual_total(self):
+        from decimal import Decimal
+
+        return sum(
+            ((item.producto.precio_venta or Decimal("0")) * item.cantidad for item in self.items_combo.all()),
+            Decimal("0"),
+        )
+
+
+class ComboItem(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    combo = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="items_combo")
+    producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="en_combos")
+    cantidad = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        unique_together = ("combo", "producto")
+
+    def __str__(self):
+        return f"{self.cantidad}x {self.producto.nombre} en {self.combo.nombre}"
 
 
 class Venta(models.Model):

@@ -15,6 +15,12 @@ from django.views.decorators.http import require_POST
 
 from .excel_caja import programar_actualizacion_por_venta
 from .excel_catalogo import programar_actualizacion_catalogo
+from .combos_utils import (
+    productos_activos_con_estado,
+    productos_para_caja,
+    resumen_stock,
+    vender_combo,
+)
 from .forms import ProductoForm
 from .models import (
     Categoria,

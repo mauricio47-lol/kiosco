@@ -14,6 +14,7 @@ from django.views.decorators.http import require_POST
 
 from .excel_caja import programar_actualizacion_por_venta
 from .excel_catalogo import programar_actualizacion_catalogo
+from .combos_utils import ajustar_componentes_combo
 from .models import DetalleVenta, MovimientoStock, Producto, Venta
 from .models_turnos import Turno
 

@@ -87,7 +87,7 @@
                 <div class="card-producto {% if p.stock_actual == 0 %}sin-stock{% endif %}"
                      onclick="agregarPorId('{{ p.id }}')">
                     <div class="mb-2">
-                        <div class="fw-semibold text-white lh-sm mb-1">{{ p.nombre }}</div>
+                        <div class="fw-semibold text-white lh-sm mb-1">{{ p.nombre }}{% if p.es_combo %} <span class="badge bg-info bg-opacity-25 text-info border border-info-subtle" style="font-size: 0.62rem;">COMBO</span>{% endif %}</div>
                         <small class="text-secondary d-block font-monospace" style="font-size: 0.72rem;">
                             {{ p.codigo_barras|default:"Sin código" }}
                         </small>

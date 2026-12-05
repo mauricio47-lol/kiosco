@@ -153,7 +153,9 @@ def construir_workbook(productos):
 
 def _productos_activos():
     from .models import Producto
-    return Producto.objects.filter(activo=True).order_by("nombre")
+    # Solo productos fisicos: los combos no van al respaldo de 13 columnas (al reimportar
+    # se pisarian o duplicarian como productos simples).
+    return Producto.objects.filter(activo=True, es_combo=False).order_by("nombre")
 
 
 def workbook_catalogo():
