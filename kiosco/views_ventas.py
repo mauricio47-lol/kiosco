@@ -263,8 +263,17 @@ def editar_venta(request, venta_id):
 
             venta.metodo_pago = metodo
             venta.total = total
+            if metodo == 'MIXTO':
+                # Los dos montos deben ser > 0 y sumar el total actualizado de la venta
+                venta.monto_efectivo, venta.monto_transferencia = parsear_montos_mixto(
+                    request.POST.get('monto_efectivo'),
+                    request.POST.get('monto_transferencia'),
+                    total,
+                )
             venta.sincronizado = False
-            venta.save(update_fields=['metodo_pago', 'total', 'sincronizado'])
+            venta.save(update_fields=[
+                'metodo_pago', 'total', 'monto_efectivo', 'monto_transferencia', 'sincronizado',
+            ])
     except ValueError as e:
         messages.error(request, 'No se pudo editar la venta: ' + str(e))
         return redirect(destino)
