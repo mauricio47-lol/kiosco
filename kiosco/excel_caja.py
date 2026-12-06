@@ -237,9 +237,7 @@ def reemplazar_hoja(wb, nombre, turno, ventas):
 # ------------------------------------------------------------------------ BD
 def _ventas_cobradas(turno):
     from .models import Venta
-    fin = turno.cerrado_en or timezone.now()
-    return Venta.objects.filter(estado="COBRADA", fecha_hora__gte=turno.abierto_en,
-                                fecha_hora__lte=fin)
+    return Venta.objects.filter(estado="COBRADA", turno=turno)
 
 
 def ventas_del_turno(turno):
@@ -383,4 +381,4 @@ def programar_actualizacion_por_venta(venta):
     """Para cobrar/editar/anular: actualiza el turno de la fecha_hora de la venta."""
     if not ruta_caja():
         return
-    programar_actualizacion_turno(turno_de_fecha(venta.fecha_hora))
+    programar_actualizacion_turno(venta.turno)

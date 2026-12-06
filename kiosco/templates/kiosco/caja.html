@@ -127,6 +127,15 @@
                     </button>
                 </div>
 
+                {% if not turno_abierto %}
+                <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 small" id="avisoSinTurno" role="alert">
+                    <span><i class="bi bi-exclamation-triangle me-1"></i> <strong>No hay ningún turno abierto.</strong> Abrí uno para poder cobrar.</span>
+                    <button type="button" class="btn btn-sm btn-warning fw-semibold" data-bs-toggle="modal" data-bs-target="#modalAbrirTurno">
+                        <i class="bi bi-cash-stack me-1"></i> Abrir turno
+                    </button>
+                </div>
+                {% endif %}
+
                 <!-- Lista de ítems agregados -->
                 <div id="contenedorTicket" class="ticket-lista">
                     <div class="text-center text-secondary py-5" id="ticketVacio">
@@ -255,6 +264,38 @@
     </div>
 </div>
 
+{% if not turno_abierto %}
+<!-- Modal: abrir turno desde Nueva Venta (el ticket vive en el navegador y no se pierde) -->
+<div class="modal fade" id="modalAbrirTurno" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" action="{% url 'kiosco:abrir_turno' %}" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="caja">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Abrir turno de caja</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label fw-semibold" for="selTurnoCaja">Turno</label>
+                <select name="nombre" id="selTurnoCaja" class="form-select mb-3">
+                    {% for valor, etiqueta in nombres_turno %}
+                    <option value="{{ valor }}" {% if valor == turno_sugerido %}selected{% endif %}>{{ etiqueta }}</option>
+                    {% endfor %}
+                </select>
+                <label class="form-label fw-semibold mb-0" for="inputInicialCaja">Efectivo con el que empezás</label>
+                <div class="form-text mb-2">Plata que hay en el cajón para dar cambio</div>
+                <input type="number" name="efectivo_inicial" id="inputInicialCaja" class="form-control"
+                       step="0.01" min="0" placeholder="{{ cambio_anterior|stringformat:'.2f' }}" required>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary fw-semibold">Abrir turno</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
 <!-- Catálogo serializado de forma segura por Django -->
 {{ catalogo_json|json_script:"catalogo-data" }}
 {% endblock %}
@@ -262,6 +303,7 @@
 {% block extra_js %}
 {% include "kiosco/_buscador_js.html" %}
 <script>
+    const HAY_TURNO = {% if turno_abierto %}true{% else %}false{% endif %};
     const catalogo = JSON.parse(document.getElementById("catalogo-data").textContent);
     const mapaPorId = Object.fromEntries(catalogo.map(p => [p.id, p]));
     const mapaPorCodigo = Object.fromEntries(catalogo.filter(p => p.codigo).map(p => [p.codigo.toLowerCase(), p]));
@@ -469,7 +511,7 @@
     }
 
     function abrirCobro() {
-        if (carrito.length === 0) return;
+        if (carrito.length === 0 || !HAY_TURNO) return;
         metodoElegido = "";
         inputMetodo.value = "";
         inputPagaCon.value = "";
@@ -496,7 +538,7 @@
         const total = calcularTotal();
 
         textoTotal.textContent = `$ ${total.toFixed(2)}`;
-        btnCobrar.disabled = carrito.length === 0;
+        btnCobrar.disabled = carrito.length === 0 || !HAY_TURNO;
         btnVaciar.classList.toggle("d-none", carrito.length === 0);
 
         if (carrito.length === 0) {
@@ -615,7 +657,7 @@
             inputScanner.select();
             return;
         }
-        if (e.key === "F2" && carrito.length > 0) {
+        if (e.key === "F2" && carrito.length > 0 && HAY_TURNO) {
             e.preventDefault();
             abrirCobro();
             return;
@@ -635,7 +677,7 @@
 
     // Empaquetar carrito antes de enviar el POST
     formCobrar.addEventListener("submit", function (e) {
-        if (carrito.length === 0 || !metodoElegido) {
+        if (carrito.length === 0 || !metodoElegido || !HAY_TURNO) {
             e.preventDefault();
             return;
         }

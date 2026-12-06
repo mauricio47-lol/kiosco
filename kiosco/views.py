@@ -22,6 +22,7 @@ from .combos_utils import (
     vender_combo,
 )
 from .forms import ProductoForm
+from .models_turnos import Turno
 from .pago_mixto import parsear_montos_mixto
 from .models import (
     Categoria,
@@ -152,7 +153,16 @@ def vista_inicio(request):
 
 
 def vista_caja(request):
+    turno_abierto = Turno.objects.filter(estado="ABIERTO").first()
+
     if request.method == "POST":
+        if turno_abierto is None:
+            messages.error(
+                request,
+                "No hay ningún turno abierto. Abrí un turno antes de registrar ventas.",
+            )
+            return redirect("kiosco:caja")
+
         carrito_raw = request.POST.get("carrito_json", "[]")
         metodo_pago = request.POST.get("metodo_pago", "EFECTIVO")
 
@@ -173,6 +183,7 @@ def vista_caja(request):
         try:
             with transaction.atomic():
                 venta = Venta.objects.create(
+                    turno=turno_abierto,
                     metodo_pago=metodo_pago,
                     estado="COBRADA",
                     total=Decimal("0.00"),
@@ -257,12 +268,25 @@ def vista_caja(request):
         for p in productos
     ]
 
+    ahora = timezone.localtime()
+    if ahora.hour < 13:
+        turno_sugerido = "MANANA"
+    elif ahora.hour < 20:
+        turno_sugerido = "TARDE"
+    else:
+        turno_sugerido = "NOCHE"
+    ultimo_turno = Turno.objects.filter(estado="CERRADO").order_by("-cerrado_en").first()
+
     return render(
         request,
         "kiosco/caja.html",
         {
             "productos": productos,
             "catalogo_json": catalogo_json,
+            "turno_abierto": turno_abierto,
+            "nombres_turno": Turno.NOMBRES,
+            "turno_sugerido": turno_sugerido,
+            "cambio_anterior": ultimo_turno.efectivo_en_caja_cierre if ultimo_turno else Decimal("0.00"),
         },
     )
 

@@ -123,6 +123,13 @@ class Venta(models.Model):
     monto_efectivo = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     monto_transferencia = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     estado = models.CharField(max_length=15, choices=ESTADOS, default="COBRADA")
+    turno = models.ForeignKey(
+        "kiosco.Turno",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="ventas",
+    )
     sincronizado = models.BooleanField(default=False)
 
     class Meta:

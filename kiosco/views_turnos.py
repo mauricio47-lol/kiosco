@@ -28,13 +28,8 @@ def _monto(raw):
 
 
 def _ventas_del_turno(turno):
-    """Ventas cobradas entre la apertura y el cierre (o ahora, si sigue abierto)."""
-    fin = turno.cerrado_en or timezone.now()
-    return Venta.objects.filter(
-        estado="COBRADA",
-        fecha_hora__gte=turno.abierto_en,
-        fecha_hora__lte=fin,
-    )
+    """Ventas cobradas asignadas al turno (venta.turno == turno)."""
+    return Venta.objects.filter(estado="COBRADA", turno=turno)
 
 
 def _resumen_turno(turno):
@@ -133,11 +128,18 @@ def detalle_turno(request, turno_id):
     return render(request, "kiosco/_turno_detalle.html", contexto)
 
 
+def _destino_apertura(request):
+    """Vuelve a Nueva Venta si el turno se abrió desde ahí (next=caja); si no, a Caja."""
+    if request.POST.get("next") == "caja":
+        return redirect("kiosco:caja")
+    return redirect("kiosco:cierre")
+
+
 @require_POST
 def abrir_turno(request):
     if Turno.objects.filter(estado="ABIERTO").exists():
         messages.warning(request, "Ya hay un turno abierto. Cerralo antes de abrir otro.")
-        return redirect("kiosco:cierre")
+        return _destino_apertura(request)
 
     nombre = request.POST.get("nombre", "MANANA")
     if nombre not in dict(Turno.NOMBRES):
@@ -146,12 +148,12 @@ def abrir_turno(request):
     inicial = _monto(request.POST.get("efectivo_inicial", ""))
     if inicial is None:
         messages.error(request, "Ingresá un monto válido para el efectivo inicial.")
-        return redirect("kiosco:cierre")
+        return _destino_apertura(request)
 
     turno = Turno.objects.create(nombre=nombre, efectivo_inicial=inicial)
     programar_actualizacion_turno(turno)
     messages.success(request, "Turno abierto correctamente.")
-    return redirect("kiosco:cierre")
+    return _destino_apertura(request)
 
 
 @require_POST
