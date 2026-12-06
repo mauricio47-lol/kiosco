@@ -172,6 +172,8 @@ def vista_ventas(request):
         'ref_ultimo': _referencia_turno(t_ultimo),
         'metodos_pago': Venta.METODOS_PAGO,
         'total_recaudado': total_recaudado,
+        'total_efectivo': total_efectivo,
+        'total_transferencia': total_transferencia,
         'cantidad_cobradas': cantidad_cobradas,
     }
 

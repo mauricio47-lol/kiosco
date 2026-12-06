@@ -678,5 +678,86 @@
         guardarEstado();
         enfocarScanner();
     });
+<script>
+// ---- Pago mixto (Efectivo + Transferencia) ----
+(function () {
+    NOMBRES_METODO.MIXTO = "Mixto (Efectivo + Transf.)";
+    const inpEf = document.getElementById("mixtoEfectivo");
+    const inpTr = document.getElementById("mixtoTransferencia");
+    const bloque = document.getElementById("bloqueMixto");
+    const aviso = document.getElementById("mixtoAviso");
+
+    const r2 = n => Math.round(n * 100) / 100;
+    const num = i => { const v = parseFloat(String(i.value).replace(",", ".")); return isNaN(v) ? 0 : v; };
+    const totalActual = () => r2(calcularTotal());
+    const esMixto = () => metodoElegido === "MIXTO";
+
+    function mensaje() {
+        const ef = num(inpEf), tr = num(inpTr), t = totalActual();
+        if (!(ef > 0 && tr > 0)) return "Efectivo y transferencia deben ser mayores a 0.";
+        const dif = r2(t - (ef + tr));
+        if (Math.abs(dif) <= 0.01) return "";
+        return dif > 0 ? `Faltan $ ${dif.toFixed(2)} para llegar al total.` : `Se pasa por $ ${(-dif).toFixed(2)} del total.`;
+    }
+    function pintar() {
+        if (!esMixto()) return;
+        const msg = mensaje();
+        aviso.textContent = msg || "Los importes coinciden con el total.";
+        aviso.className = "col-12 small " + (msg ? "text-warning" : "text-success");
+        btnContinuar.disabled = !!msg;
+    }
+
+    // Efectivo -> transferencia = resto; transferencia -> efectivo = resto
+    inpEf.addEventListener("input", () => {
+        inpTr.value = inpEf.value === "" ? "" : r2(totalActual() - num(inpEf)).toFixed(2);
+        pintar();
+    });
+    inpTr.addEventListener("input", () => {
+        inpEf.value = inpTr.value === "" ? "" : r2(totalActual() - num(inpTr)).toFixed(2);
+        pintar();
+    });
+    [inpEf, inpTr].forEach(i => i.addEventListener("keydown", e => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            if (esMixto() && !mensaje()) formCobrar.requestSubmit();
+        }
+    }));
+
+    // Ganchos sobre las funciones existentes (sin tocar su codigo)
+    const _renderizarCobro = renderizarCobro;
+    renderizarCobro = function () {
+        _renderizarCobro();
+        bloque.classList.toggle("d-none", !esMixto());
+        pintar();
+    };
+    const _elegirMetodo = elegirMetodo;
+    elegirMetodo = function (metodo) {
+        _elegirMetodo(metodo);
+        if (metodo === "MIXTO") setTimeout(() => inpEf.focus(), 60);
+    };
+    const _abrirCobro = abrirCobro;
+    abrirCobro = function () {
+        inpEf.value = "";
+        inpTr.value = "";
+        _abrirCobro();
+    };
+    // Si cambia el carrito con MIXTO elegido, se conserva el efectivo y se recalcula la diferencia
+    const _renderizarTicket = renderizarTicket;
+    renderizarTicket = function () {
+        _renderizarTicket();
+        if (esMixto()) {
+            if (inpEf.value !== "") inpTr.value = r2(totalActual() - num(inpEf)).toFixed(2);
+            pintar();
+        }
+    };
+
+    // Nunca enviar un mixto incompleto o que no cierra con el total
+    formCobrar.addEventListener("submit", function (e) {
+        if (esMixto() && mensaje()) {
+            e.preventDefault();
+            pintar();
+        }
+    });
+})();
 </script>
 {% endblock %}

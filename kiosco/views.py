@@ -221,7 +221,14 @@ def vista_caja(request):
                     )
 
                 venta.total = total_venta
-                venta.save(update_fields=["total"])
+                if metodo_pago == "MIXTO":
+                    # Ambos montos > 0 y efectivo + transferencia == total (tolerancia $ 0,01)
+                    venta.monto_efectivo, venta.monto_transferencia = parsear_montos_mixto(
+                        request.POST.get("monto_efectivo"),
+                        request.POST.get("monto_transferencia"),
+                        total_venta,
+                    )
+                venta.save(update_fields=["total", "monto_efectivo", "monto_transferencia"])
 
             messages.success(
                 request,
