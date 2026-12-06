@@ -115,6 +115,12 @@ def vista_ventas(request):
     if query:
         ids = _ids_por_producto(base, query)
         if ids is not None:
+            # Tambien se busca por ID de venta (inicio del UUID, con o sin guiones)
+            q_id = query.lower().replace('-', '')
+            if len(q_id) >= 4 and all(c in '0123456789abcdef' for c in q_id):
+                ids = set(ids) | {
+                    pk for pk in base.values_list('pk', flat=True) if pk.hex.startswith(q_id)
+                }
             base = base.filter(pk__in=ids)
 
     cobradas_qs = base.filter(estado='COBRADA')

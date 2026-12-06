@@ -434,6 +434,20 @@
         recalcularEdicion();
     });
 })();
+</script>
+<script>
+// ---- Buscar: Enter filtra de inmediato (sin esperar el debounce) ----
+(function () {
+    var fBuscar = document.getElementById('fBuscar');
+    if (!fBuscar) return;
+    fBuscar.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            fBuscar.dispatchEvent(new Event('input'));
+        }
+    });
+})();
+</script>
 <script>
 // ---- Pago mixto en la edicion de ventas ----
 (function () {
