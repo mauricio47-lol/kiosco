@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import F, Sum
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,7 +13,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .excel_caja import programar_actualizacion_por_venta
+from .excel_caja import programar_actualizacion_por_venta, programar_actualizacion_turno
 from .excel_catalogo import programar_actualizacion_catalogo
 from .combos_utils import ajustar_componentes_combo
 from .pago_mixto import parsear_montos_mixto
@@ -80,11 +81,68 @@ def _filtrar_por_turno(base, opcion, t_abierto, t_ultimo):
     Si el turno no existe, queryset vacío."""
     if opcion == 'abierto':
         if t_abierto:
-            return base.filter(fecha_hora__gte=t_abierto.abierto_en)
+            return base.filter(turno=t_abierto)
         return base.none()
     if t_ultimo:
-        return base.filter(fecha_hora__gte=t_ultimo.abierto_en, fecha_hora__lte=t_ultimo.cerrado_en)
+        return base.filter(turno=t_ultimo)
     return base.none()
+
+
+def _etiqueta_turno(t):
+    """'03/12/2026 · Tarde · Cerrado' (fecha local de apertura)."""
+    return f"{timezone.localtime(t.abierto_en):%d/%m/%Y} · {t.get_nombre_display()} · {t.get_estado_display()}"
+
+
+def _turnos_asignables():
+    """Turno abierto actual + los últimos turnos cerrados, para el selector 'Turno asignado'."""
+    abiertos = list(Turno.objects.filter(estado='ABIERTO').order_by('-abierto_en'))
+    cerrados = list(Turno.objects.filter(estado='CERRADO').order_by('-cerrado_en', '-abierto_en')[:15])
+    return [{'id': str(t.pk), 'etiqueta': _etiqueta_turno(t)} for t in abiertos + cerrados]
+
+
+def _turno_desde_post(request, venta):
+    """(cambia, turno_nuevo). Si el formulario no trae 'turno' no cambia nada; '' = sin turno."""
+    if 'turno' not in request.POST:
+        return False, venta.turno
+    valor = request.POST.get('turno', '').strip()
+    if not valor:
+        nuevo = None
+    else:
+        try:
+            nuevo = Turno.objects.get(pk=valor)
+        except (Turno.DoesNotExist, ValueError, ValidationError):
+            raise ValueError('El turno elegido no existe.')
+    nuevo_id = nuevo.pk if nuevo else None
+    return nuevo_id != venta.turno_id, nuevo
+
+
+def _regenerar_excel_turnos(*turnos):
+    """Regenera la pestaña de caja de cada turno indicado (ignora None)."""
+    for t in turnos:
+        if t is not None:
+            programar_actualizacion_turno(t)
+
+
+def _reasignar_turno(request, venta, destino):
+    """Solo cambia el turno de la venta (desde Detalle o Editar) y actualiza el Excel de ambos turnos."""
+    try:
+        cambia, nuevo = _turno_desde_post(request, venta)
+    except ValueError as e:
+        messages.error(request, str(e))
+        return redirect(destino)
+    if not cambia:
+        messages.info(request, 'La venta ya estaba asignada a ese turno.')
+        return redirect(destino)
+    anterior = venta.turno
+    venta.turno = nuevo
+    venta.sincronizado = False
+    venta.save(update_fields=['turno', 'sincronizado'])
+    _regenerar_excel_turnos(anterior, nuevo)
+    if nuevo:
+        messages.success(request, 'Venta asignada al turno ' + _etiqueta_turno(nuevo) + '.')
+    else:
+        messages.success(request, 'Se quito el turno de la venta.')
+    return redirect(destino)
 
 
 def vista_ventas(request):
@@ -136,7 +194,7 @@ def vista_ventas(request):
     # Las anuladas se ocultan por defecto; solo aparecen si se pide con el boton
     ventas_qs = base if mostrar_anuladas else cobradas_qs
     total_filtradas = ventas_qs.count()
-    ventas = list(ventas_qs.order_by('-fecha_hora')[:LIMITE_VENTAS])
+    ventas = list(ventas_qs.select_related('turno').order_by('-fecha_hora')[:LIMITE_VENTAS])
 
     detalles = (
         DetalleVenta.objects.filter(venta__in=ventas)
@@ -181,6 +239,7 @@ def vista_ventas(request):
         'total_efectivo': total_efectivo,
         'total_transferencia': total_transferencia,
         'cantidad_cobradas': cantidad_cobradas,
+        'turnos_asignables': _turnos_asignables(),
     }
 
     # Los filtros piden solo la tabla (sin recargar toda la pagina)
@@ -209,11 +268,19 @@ def editar_venta(request, venta_id):
         messages.warning(request, 'Solo se pueden editar ventas cobradas.')
         return redirect(destino)
 
+    if request.POST.get('solo_turno') == '1':
+        return _reasignar_turno(request, venta, destino)
+
     metodo = request.POST.get('metodo_pago', venta.metodo_pago)
     if metodo not in dict(Venta.METODOS_PAGO):
         metodo = venta.metodo_pago
 
+    cambia_turno = False
+    turno_nuevo = venta.turno
+    turno_anterior = venta.turno
+
     try:
+        cambia_turno, turno_nuevo = _turno_desde_post(request, venta)
         with transaction.atomic():
             detalles = list(DetalleVenta.objects.filter(venta=venta).select_related('producto'))
 
@@ -276,16 +343,21 @@ def editar_venta(request, venta_id):
                     request.POST.get('monto_transferencia'),
                     total,
                 )
+            campos = ['metodo_pago', 'total', 'monto_efectivo', 'monto_transferencia', 'sincronizado']
+            if cambia_turno:
+                venta.turno = turno_nuevo
+                campos.append('turno')
             venta.sincronizado = False
-            venta.save(update_fields=[
-                'metodo_pago', 'total', 'monto_efectivo', 'monto_transferencia', 'sincronizado',
-            ])
+            venta.save(update_fields=campos)
     except ValueError as e:
         messages.error(request, 'No se pudo editar la venta: ' + str(e))
         return redirect(destino)
 
     programar_actualizacion_catalogo()
     programar_actualizacion_por_venta(venta)
+    if cambia_turno:
+        # La venta salió del turno anterior: su pestaña también hay que regenerarla
+        _regenerar_excel_turnos(turno_anterior)
     messages.success(request, 'Venta actualizada correctamente.')
     return redirect(destino)
 

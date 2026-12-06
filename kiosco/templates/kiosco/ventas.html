@@ -135,6 +135,23 @@
                     <span class="text-secondary fw-semibold">TOTAL</span>
                     <span class="h4 fw-bold text-white mb-0" id="det_total"></span>
                 </div>
+                <div id="det_bloque_turno" class="d-none mt-3 pt-3 border-top border-secondary-subtle">
+                    <form method="post" id="formAsignarTurno" action="">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" class="js-next">
+                        <input type="hidden" name="solo_turno" value="1">
+                        <label class="form-label small text-light" for="det_turno">Esta venta no tiene turno. Turno asignado</label>
+                        <div class="input-group">
+                            <select name="turno" id="det_turno" class="form-select">
+                                <option value="">Elegí un turno...</option>
+                                {% for t in turnos_asignables %}
+                                    <option value="{{ t.id }}">{{ t.etiqueta }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="submit" class="btn btn-primary fw-semibold">Asignar</button>
+                        </div>
+                    </form>
+                </div>
             </div>
             <div class="modal-footer border-top border-secondary-subtle py-2">
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cerrar</button>
@@ -158,6 +175,15 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    <div class="mb-3" style="max-width: 420px;">
+                        <label class="form-label small text-light" for="edit_turno">Turno asignado</label>
+                        <select name="turno" id="edit_turno" class="form-select">
+                            <option value="">Sin turno</option>
+                            {% for t in turnos_asignables %}
+                                <option value="{{ t.id }}">{{ t.etiqueta }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
                     <div class="mb-3" style="max-width: 280px;">
                         <label class="form-label small text-light">Forma de pago</label>
                         <select name="metodo_pago" id="edit_metodo" class="form-select">
@@ -386,6 +412,13 @@
         document.getElementById('det_subtitulo').textContent =
             btn.dataset.fecha + ' · ' + btn.dataset.metodo + ' (' + btn.dataset.estado + ')';
         document.getElementById('det_total').textContent = '$ ' + btn.dataset.total;
+        var bloqueTurno = document.getElementById('det_bloque_turno');
+        var sinTurno = btn.dataset.sinTurno === '1' && !!btn.dataset.editUrl;
+        bloqueTurno.classList.toggle('d-none', !sinTurno);
+        if (sinTurno) {
+            document.getElementById('formAsignarTurno').action = btn.dataset.editUrl;
+            document.getElementById('det_turno').value = '';
+        }
         var items = JSON.parse(btn.dataset.items || '[]');
         var tbody = document.getElementById('det_tabla_items');
         if (!items.length) {
@@ -423,6 +456,15 @@
         var btn = event.relatedTarget;
         document.getElementById('formEditarVenta').action = btn.dataset.editUrl;
         document.getElementById('edit_metodo').value = btn.dataset.metodoCodigo;
+        var selTurno = document.getElementById('edit_turno');
+        var turnoId = btn.dataset.turnoId || '';
+        if (turnoId && !selTurno.querySelector('option[value="' + turnoId + '"]')) {
+            var opTurno = document.createElement('option');
+            opTurno.value = turnoId;
+            opTurno.textContent = btn.dataset.turnoLabel || 'Turno asignado';
+            selTurno.appendChild(opTurno);
+        }
+        selTurno.value = turnoId;
         var items = JSON.parse(btn.dataset.items || '[]');
         editBody.innerHTML = items.map(function (it) {
             return '<tr><td class="text-white small">' + esc(it.nombre) + '</td>' +

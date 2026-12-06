@@ -27,7 +27,12 @@
                 <td class='ps-3 py-3 fw-semibold text-white'>
                     <div class='text-truncate' style='max-width: 380px;' title='{{ v.resumen_productos }}'>{{ v.resumen_productos|default:"Sin productos" }}</div>
                 </td>
-                <td class='text-light small'>{{ v.fecha_hora|date:'d/m/Y H:i' }}</td>
+                <td class='text-light small'>
+                    {{ v.fecha_hora|date:'d/m/Y H:i' }}
+                    {% if not v.turno_id and v.estado == 'COBRADA' %}
+                    <div><span class='badge bg-secondary bg-opacity-25 text-secondary border border-secondary-subtle'>Sin turno</span></div>
+                    {% endif %}
+                </td>
                 <td>
                     {% if v.metodo_pago == 'EFECTIVO' %}
                         <span class='badge bg-success bg-opacity-25 text-success border border-success-subtle'>Efectivo</span>
@@ -61,6 +66,8 @@
                                 data-metodo='{{ v.get_metodo_pago_display }}'
                                 data-total='{{ v.total }}'
                                 data-estado='{{ v.get_estado_display }}'
+                                data-edit-url='{% if v.estado == "COBRADA" %}{% url "kiosco:editar_venta" v.id %}{% endif %}'
+                                data-sin-turno='{% if not v.turno_id and v.estado == "COBRADA" %}1{% endif %}'
                                 data-items='{{ v.items_json }}'>
                             <i class='bi bi-eye'></i> Detalle
                         </button>
@@ -72,6 +79,8 @@
                                 data-metodo-codigo='{{ v.metodo_pago }}'
                                 data-monto-efectivo='{{ v.monto_efectivo|stringformat:".2f" }}'
                                 data-monto-transferencia='{{ v.monto_transferencia|stringformat:".2f" }}'
+                                data-turno-id='{{ v.turno_id|default_if_none:"" }}'
+                                data-turno-label='{% if v.turno %}{{ v.turno.abierto_en|date:"d/m/Y" }} · {{ v.turno.get_nombre_display }} · {{ v.turno.get_estado_display }}{% endif %}'
                                 data-items='{{ v.items_json }}'>
                             <i class='bi bi-pencil'></i> Editar
                         </button>
