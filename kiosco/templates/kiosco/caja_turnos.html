@@ -55,7 +55,7 @@
             <div class="rounded p-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
                 <div class="text-secondary small fw-semibold text-uppercase">Transferencias</div>
                 <div class="h4 fw-bold text-info mb-1">$ {{ transferencias }}</div>
-                <small class="text-secondary">Transferencia, débito y crédito</small>
+                <small class="text-secondary">Informativo: no se mezcla con el efectivo del arqueo</small>
             </div>
         </div>
         <div class="col-6 col-xl-3">
@@ -120,6 +120,7 @@
                     <th>Cerró</th>
                     <th class="text-end text-nowrap">Esperado</th>
                     <th class="text-end text-nowrap">Contado</th>
+                    <th class="text-end text-nowrap">Transferencias</th>
                     <th class="text-end text-nowrap">Retirado</th>
                     <th class="text-end text-nowrap">Diferencia</th>
                     <th class="text-center text-nowrap">Observación</th>
@@ -144,9 +145,11 @@
                     <td class="text-end text-secondary text-nowrap">—</td>
                     <td class="text-end text-secondary text-nowrap">—</td>
                     <td class="text-end text-secondary text-nowrap">—</td>
+                    <td class="text-end text-secondary text-nowrap">—</td>
                     {% else %}
-                    <td class="text-end text-light text-nowrap">$ {{ t.total_esperado }}</td>
-                    <td class="text-end fw-bold text-white text-nowrap">$ {{ t.total_contado }}</td>
+                    <td class="text-end text-light text-nowrap">$ {{ t.efectivo_esperado }}</td>
+                    <td class="text-end fw-bold text-white text-nowrap">$ {{ t.efectivo_contado }}</td>
+                    <td class="text-end text-info text-nowrap">$ {{ t.transferencias_esperadas }}</td>
                     <td class="text-end text-warning text-nowrap">$ {{ t.efectivo_retirado }}</td>
                     <td class="text-end text-nowrap">
                         {% if t.diferencia == 0 %}
@@ -188,7 +191,7 @@
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="9" class="text-center text-secondary py-4 small">
+                    <td colspan="10" class="text-center text-secondary py-4 small">
                         No hay turnos en este período.
                     </td>
                 </tr>
@@ -285,34 +288,27 @@
                 <div class="row g-2 mb-3">
                     <div class="col-6">
                         <div class="rounded p-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
-                            <div class="text-secondary small fw-semibold text-uppercase">Efectivo esperado</div>
-                            <div class="h5 fw-bold text-success mb-0">$ {{ efectivo_esperado }}</div>
+                            <div class="text-secondary small fw-semibold text-uppercase">Efectivo esperado en cajón</div>
+                            <div class="h5 fw-bold text-success mb-0" id="textoEsperado">$ {{ efectivo_esperado|stringformat:'.2f' }}</div>
                         </div>
                     </div>
                     <div class="col-6">
                         <div class="rounded p-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
-                            <div class="text-secondary small fw-semibold text-uppercase">Transferencias esperadas</div>
-                            <div class="h5 fw-bold text-info mb-0">$ {{ transferencias_esperadas }}</div>
+                            <div class="text-secondary small fw-semibold text-uppercase">Transferencias (informativo)</div>
+                            <div class="h5 fw-bold text-info mb-0">$ {{ transferencias }}</div>
                         </div>
                     </div>
                 </div>
 
                 <div class="rounded p-3 mb-3" style="background-color:#1e2631;border:1px solid #334155;">
-                    <div class="fw-bold text-white mb-0">Arqueo por forma de pago</div>
-                    <div class="text-secondary small mb-3">Compará el sistema con lo contado o acreditado.</div>
-
-                    <div class="mb-3">
-                        <label class="form-label fw-semibold mb-0" for="inputEfContado">Efectivo contado</label>
-                        <div class="form-text mb-1">Según sistema: $ {{ efectivo_esperado }}</div>
-                        <input type="number" name="efectivo_contado" id="inputEfContado" class="form-control"
-                               step="0.01" min="0" value="{{ efectivo_esperado|stringformat:'.2f' }}" required>
-                    </div>
+                    <div class="fw-bold text-white mb-0">Arqueo de efectivo</div>
+                    <div class="text-secondary small mb-3">Solo billetes y monedas del cajón; las transferencias no se cuentan acá.</div>
 
                     <div>
-                        <label class="form-label fw-semibold mb-0" for="inputTrContado">Transferencias contadas/acreditadas</label>
-                        <div class="form-text mb-1">Según sistema: $ {{ transferencias_esperadas }}</div>
-                        <input type="number" name="transferencias_contadas" id="inputTrContado" class="form-control"
-                               step="0.01" min="0" value="{{ transferencias_esperadas|stringformat:'.2f' }}" required>
+                        <label class="form-label fw-semibold mb-0" for="inputEfContado">Efectivo contado en el cajón (después de retirar)</label>
+                        <div class="form-text mb-1">Inicial + ventas en efectivo - retiro: $ <span id="textoEsperadoAyuda">{{ efectivo_esperado|stringformat:'.2f' }}</span></div>
+                        <input type="number" name="efectivo_contado" id="inputEfContado" class="form-control"
+                               step="0.01" min="0" value="{{ efectivo_esperado|stringformat:'.2f' }}" required>
                     </div>
                 </div>
 
@@ -389,10 +385,10 @@
 {% if turno %}
 <script>
     document.addEventListener("DOMContentLoaded", function () {
-        const espEf = parseFloat("{{ efectivo_esperado|stringformat:'.2f' }}") || 0;
-        const espTr = parseFloat("{{ transferencias_esperadas|stringformat:'.2f' }}") || 0;
+        const espBase = parseFloat("{{ efectivo_base|stringformat:'.2f' }}") || 0;
+        const textoEsperado = document.getElementById("textoEsperado");
+        const textoEsperadoAyuda = document.getElementById("textoEsperadoAyuda");
         const inEf = document.getElementById("inputEfContado");
-        const inTr = document.getElementById("inputTrContado");
         const inRet = document.getElementById("inputEfRetirado");
         const texto = document.getElementById("textoDiferencia");
         const monto = document.getElementById("montoDiferencia");
@@ -400,9 +396,11 @@
 
         function actualizar() {
             const efContado = parseFloat(inEf.value) || 0;
-            const trContado = parseFloat(inTr.value) || 0;
             const efRetirado = parseFloat(inRet.value) || 0;
-            const dif = efContado + trContado - (espEf + espTr);
+            const espEf = espBase - efRetirado;
+            textoEsperado.textContent = "$ " + espEf.toFixed(2);
+            textoEsperadoAyuda.textContent = espEf.toFixed(2);
+            const dif = efContado - espEf;
 
             if (Math.abs(dif) < 0.005) {
                 texto.textContent = "Caja cuadrada";
@@ -421,18 +419,16 @@
                 monto.className = "fw-bold fs-5 text-danger";
             }
 
-            const restante = efContado - efRetirado;
-            if (restante < 0) {
-                quedaCaja.textContent = "Retiro mayor al efectivo contado";
+            if (efRetirado > espBase) {
+                quedaCaja.textContent = "Retiro mayor al efectivo del turno";
                 quedaCaja.className = "fw-bold text-danger";
             } else {
-                quedaCaja.textContent = "$ " + restante.toFixed(2);
+                quedaCaja.textContent = "$ " + efContado.toFixed(2);
                 quedaCaja.className = "fw-bold text-info";
             }
         }
 
         inEf.addEventListener("input", actualizar);
-        inTr.addEventListener("input", actualizar);
         inRet.addEventListener("input", actualizar);
         actualizar();
     });

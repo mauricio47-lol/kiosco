@@ -7,7 +7,7 @@
     </div>
     <div class="col-6 col-lg-3">
         <div class="rounded p-2 px-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
-            <div class="text-secondary small text-uppercase fw-semibold">Transferencias</div>
+            <div class="text-secondary small text-uppercase fw-semibold">Transferencias (informativo)</div>
             <div class="fw-bold text-info">$ {{ transferencias }}</div>
         </div>
     </div>
@@ -24,6 +24,35 @@
         </div>
     </div>
 </div>
+
+{% if turno.estado == "CERRADO" %}
+<div class="row g-2 mb-3">
+    <div class="col-6 col-lg-3">
+        <div class="rounded p-2 px-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
+            <div class="text-secondary small text-uppercase fw-semibold">Efectivo esperado</div>
+            <div class="fw-bold text-light">$ {{ turno.efectivo_esperado }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="rounded p-2 px-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
+            <div class="text-secondary small text-uppercase fw-semibold">Efectivo contado</div>
+            <div class="fw-bold text-white">$ {{ turno.efectivo_contado }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="rounded p-2 px-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
+            <div class="text-secondary small text-uppercase fw-semibold">Retirado</div>
+            <div class="fw-bold text-warning">$ {{ turno.efectivo_retirado }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="rounded p-2 px-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">
+            <div class="text-secondary small text-uppercase fw-semibold">Diferencia (efectivo)</div>
+            <div class="fw-bold {% if turno.diferencia == 0 %}text-success{% elif turno.diferencia > 0 %}text-info{% else %}text-danger{% endif %}">$ {{ turno.diferencia }}</div>
+        </div>
+    </div>
+</div>
+{% endif %}
 
 <div class="text-secondary small mb-2">
     {{ turno.get_nombre_display }} · abrió {{ turno.abierto_en|date:"d/m/Y H:i" }}

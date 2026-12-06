@@ -38,15 +38,19 @@ class Turno(models.Model):
 
     @property
     def total_esperado(self):
-        return self.efectivo_esperado + self.transferencias_esperadas
+        """Solo efectivo físico: monto inicial + ventas en efectivo - retiros.
+        Las transferencias se informan aparte (transferencias_esperadas)."""
+        return self.efectivo_esperado
 
     @property
     def total_contado(self):
-        return self.efectivo_contado + self.transferencias_contadas
+        """Solo el efectivo físico contado por el cajero al cierre."""
+        return self.efectivo_contado
 
     @property
     def efectivo_en_caja_cierre(self):
-        return max(self.efectivo_contado - self.efectivo_retirado, Decimal("0.00"))
+        """Efectivo físico que queda en el cajón al cerrar (el retiro ya está descontado)."""
+        return max(self.efectivo_contado, Decimal("0.00"))
 
     def __str__(self):
         return f"{self.get_nombre_display()} ({self.get_estado_display()}) {self.abierto_en:%d/%m/%Y %H:%M}"

@@ -64,8 +64,11 @@ def _resumen_turno(turno):
         "transferencias": transferencias,
         "total": efectivo + transferencias,
         "ganancia": ganancia,
-        "efectivo_en_cajon": turno.efectivo_inicial + efectivo,
-        "efectivo_esperado": turno.efectivo_inicial + efectivo,
+        # Arqueo solo en efectivo: inicial + ventas en efectivo (monto_efectivo) - retiros.
+        # Las transferencias no entran en el esperado ni en el contado.
+        "efectivo_base": turno.efectivo_inicial + efectivo,
+        "efectivo_en_cajon": turno.efectivo_inicial + efectivo - turno.efectivo_retirado,
+        "efectivo_esperado": turno.efectivo_inicial + efectivo - turno.efectivo_retirado,
         "transferencias_esperadas": transferencias,
     }
 
@@ -159,33 +162,27 @@ def cerrar_turno(request):
         return redirect("kiosco:cierre")
 
     efectivo_contado = _monto(request.POST.get("efectivo_contado", ""))
-    transferencias_contadas = _monto(request.POST.get("transferencias_contadas", ""))
     retiro_raw = request.POST.get("efectivo_retirado", "").strip()
     efectivo_retirado = _monto(retiro_raw if retiro_raw != "" else "0")
 
-    if (
-        efectivo_contado is None
-        or transferencias_contadas is None
-        or efectivo_retirado is None
-    ):
+    if efectivo_contado is None or efectivo_retirado is None:
         messages.error(request, "Ingresá montos válidos (mayores o iguales a 0) en el arqueo.")
         return redirect("kiosco:cierre")
 
-    if efectivo_retirado > efectivo_contado:
-        messages.error(request, "El dinero retirado no puede ser mayor al efectivo contado.")
+    r = _resumen_turno(turno)
+    if efectivo_retirado > r["efectivo_base"]:
+        messages.error(request, "El dinero retirado no puede ser mayor al efectivo del turno.")
         return redirect("kiosco:cierre")
 
     with transaction.atomic():
         turno.cerrado_en = timezone.now()
-        r = _resumen_turno(turno)
-        turno.efectivo_esperado = r["efectivo_esperado"]
-        turno.transferencias_esperadas = r["transferencias_esperadas"]
-        turno.efectivo_contado = efectivo_contado
-        turno.transferencias_contadas = transferencias_contadas
+        # Todo el arqueo es solo efectivo físico; las transferencias se guardan como dato informativo.
         turno.efectivo_retirado = efectivo_retirado
-        turno.diferencia = (efectivo_contado + transferencias_contadas) - (
-            r["efectivo_esperado"] + r["transferencias_esperadas"]
-        )
+        turno.efectivo_esperado = r["efectivo_base"] - efectivo_retirado
+        turno.efectivo_contado = efectivo_contado
+        turno.transferencias_esperadas = r["transferencias"]
+        turno.transferencias_contadas = CERO
+        turno.diferencia = efectivo_contado - turno.efectivo_esperado
         turno.ganancia = r["ganancia"]
         turno.observaciones = request.POST.get("observaciones", "").strip()[:255]
         turno.estado = "CERRADO"
