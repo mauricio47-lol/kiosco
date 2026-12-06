@@ -5,6 +5,7 @@ La carpeta sale de RUTA_CARPETA_DRIVE o, por compatibilidad, de la carpeta de
 RUTA_EXCEL_CAJA (si no hay nada configurado, la escritura se omite silenciosamente).
 """
 import io
+from copy import copy
 import logging
 import os
 import threading
@@ -39,6 +40,12 @@ CENTRO = Alignment(horizontal="center", vertical="center")
 
 FILA_ENCABEZADO = 5
 PRIMERA_FILA = 6
+
+# Zona libre para anotaciones manuales del usuario: columna P en adelante, filas 5 a 200.
+# El sistema solo gestiona las columnas A a N.
+COL_MANUAL_DESDE = 16
+FILA_MANUAL_DESDE = 5
+FILA_MANUAL_HASTA = 200
 
 _lock_caja = threading.RLock()  # serializa leer-modificar-guardar del libro
 _timers = {}
@@ -176,14 +183,51 @@ def escribir_hoja(ws, turno, ventas):
     return ultima
 
 
+def _leer_zona_manual(ws):
+    """Guarda lo que el usuario escribió a la derecha de la tabla del sistema
+    (columna P en adelante, filas 5 a 200): valores, estilos, celdas combinadas y anchos."""
+    zona = {"celdas": [], "merges": [], "anchos": {}}
+    if ws is None:
+        return zona
+    for (fila, col), c in list(ws._cells.items()):
+        if col < COL_MANUAL_DESDE or not (FILA_MANUAL_DESDE <= fila <= FILA_MANUAL_HASTA):
+            continue
+        if c.value is not None or c.has_style:
+            zona["celdas"].append((fila, col, c.value, copy(c._style)))
+    for rng in ws.merged_cells.ranges:
+        if (rng.min_col >= COL_MANUAL_DESDE and rng.min_row >= FILA_MANUAL_DESDE
+                and rng.max_row <= FILA_MANUAL_HASTA):
+            zona["merges"].append(rng.coord)
+    for letra, dim in ws.column_dimensions.items():
+        if dim.min and dim.min >= COL_MANUAL_DESDE and dim.width:
+            zona["anchos"][letra] = dim.width
+    return zona
+
+
+def _restaurar_zona_manual(ws, zona):
+    for fila, col, valor, estilo in zona["celdas"]:
+        c = ws.cell(row=fila, column=col)
+        c.value = valor
+        c._style = copy(estilo)
+    for coord in zona["merges"]:
+        ws.merge_cells(coord)
+    for letra, ancho in zona["anchos"].items():
+        ws.column_dimensions[letra].width = ancho
+
+
 def reemplazar_hoja(wb, nombre, turno, ventas):
-    """Reconstruye solo la pestaña del turno, conservando su posición."""
+    """Reconstruye solo la pestaña del turno, conservando su posición y las
+    anotaciones manuales del usuario (columna P en adelante). No toca otras pestañas."""
     pos = None
+    zona = None
     if nombre in wb.sheetnames:
         pos = wb.sheetnames.index(nombre)
+        zona = _leer_zona_manual(wb[nombre])
         del wb[nombre]
     ws = wb.create_sheet(nombre, pos)
     escribir_hoja(ws, turno, ventas)
+    if zona:
+        _restaurar_zona_manual(ws, zona)
     # quitar la hoja vacía por defecto de un libro nuevo
     if "Sheet" in wb.sheetnames and len(wb.sheetnames) > 1:
         del wb["Sheet"]
