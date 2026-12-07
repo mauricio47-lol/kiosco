@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
-from .models import DetalleVenta, Venta
+from .models import DetalleVenta, Mesa, Venta
 from .excel_caja import cerrar_y_verificar, programar_actualizacion_turno
 from .excel_catalogo import actualizar_catalogo_sync
 from .models_turnos import Turno
@@ -110,6 +110,12 @@ def vista_caja_turnos(request):
     }
     if turno:
         contexto.update(_resumen_turno(turno))
+
+    mesas_abiertas = list(Mesa.objects.filter(estado="ABIERTA").prefetch_related("detalles"))
+    for m in mesas_abiertas:
+        m.total_vis = sum((d.subtotal for d in m.detalles.all()), CERO)
+    contexto["mesas_abiertas"] = mesas_abiertas
+    contexto["mesas_abiertas_total"] = sum((m.total_vis for m in mesas_abiertas), CERO)
 
     return render(request, "kiosco/caja_turnos.html", contexto)
 

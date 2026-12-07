@@ -21,5 +21,22 @@
         min-width: 0;
     }
 </style>
+<template id="navMesasTpl">
+    <a class="nav-link {% if request.resolver_match.url_name == 'mesas' or request.resolver_match.url_name == 'mesa_detalle' %}active{% endif %}" href="{% url 'kiosco:mesas' %}">
+        <i class="bi bi-grid-3x3-gap"></i> Mesas
+        {% if mesas_abiertas_count %}<span class="badge bg-danger rounded-pill ms-auto">{{ mesas_abiertas_count }}</span>{% endif %}
+    </a>
+</template>
+<script>
+    /* Suma "Mesas" al menú lateral (entre Nueva Venta y Productos) sin tocar base.html */
+    document.addEventListener("DOMContentLoaded", function () {
+        var tpl = document.getElementById("navMesasTpl");
+        var nav = document.querySelector(".sidebar nav.nav");
+        if (!tpl || !nav) return;
+        var link = tpl.content.firstElementChild.cloneNode(true);
+        var productos = nav.querySelector('a[href="{% url 'kiosco:stock' %}"]');
+        nav.insertBefore(link, productos);
+    });
+</script>
 {% block head_extra %}{% endblock %}
 {% endblock %}

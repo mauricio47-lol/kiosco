@@ -123,6 +123,7 @@ class Venta(models.Model):
     monto_efectivo = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     monto_transferencia = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
     estado = models.CharField(max_length=15, choices=ESTADOS, default="COBRADA")
+    observacion = models.CharField(max_length=200, blank=True, default="")
     turno = models.ForeignKey(
         "kiosco.Turno",
         null=True,
@@ -237,3 +238,4 @@ class CierreCaja(models.Model):
 
 # Modelo de turnos (definido en su propio archivo para no mezclarlo con lo anterior)
 from .models_turnos import Turno  # noqa: E402,F401
+from .models_mesas import DetalleMesa, Mesa  # noqa: E402,F401

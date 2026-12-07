@@ -1,0 +1,14 @@
+{% comment %}Alerta de mesas sin cobrar (Caja / Cierre). Usa mesas_abiertas y mesas_abiertas_total de vista_caja_turnos.{% endcomment %}
+{% if mesas_abiertas %}
+<div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 small mb-3" role="alert">
+    <div>
+        <i class="bi bi-exclamation-triangle me-1"></i>
+        <strong>Hay {{ mesas_abiertas|length }} mesa{{ mesas_abiertas|length|pluralize }} abierta{{ mesas_abiertas|length|pluralize }} sin cobrar:</strong>
+        {% for m in mesas_abiertas %}{{ m.nombre }} ($ {{ m.total_vis|floatformat:2 }}){% if not forloop.last %}, {% endif %}{% endfor %}.
+        Pendiente de cobro: <strong>$ {{ mesas_abiertas_total|floatformat:2 }}</strong>. Cobralas antes de cerrar el turno.
+    </div>
+    <a href="{% url 'kiosco:mesas' %}" class="btn btn-sm btn-warning fw-semibold">
+        <i class="bi bi-grid-3x3-gap me-1"></i> Ir a Mesas
+    </a>
+</div>
+{% endif %}

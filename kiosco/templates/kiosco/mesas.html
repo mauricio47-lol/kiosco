@@ -1,0 +1,116 @@
+{% extends "kiosco/base_fijo.html" %}
+
+{% block title %}Mesas · Gestor Kiosco{% endblock %}
+
+{% block head_extra %}
+<style>
+    .mesa-card {
+        display: block;
+        background-color: #26303e;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 1rem;
+        height: 100%;
+        color: inherit;
+        transition: all 0.12s ease;
+    }
+    .mesa-card:hover { border-color: #3b82f6; background-color: #2a3646; color: inherit; }
+    .mesa-total { font-size: 1.8rem; font-weight: 700; color: #fff; line-height: 1.1; }
+    .btn-mesa-rapida {
+        background-color: #1e2631;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        color: #e2e8f0;
+        font-weight: 600;
+        padding: 0.9rem 0.5rem;
+    }
+    .btn-mesa-rapida:hover:not(:disabled) { border-color: #3b82f6; background-color: #243040; color: #fff; }
+    .btn-mesa-rapida:disabled { opacity: 0.45; cursor: not-allowed; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+    <div>
+        <h1 class="h4 fw-bold text-white mb-0">Mesas</h1>
+        <small class="text-secondary">Cuentas abiertas: cargá los consumos de a poco y cobrá al final.</small>
+    </div>
+    <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#modalAbrirMesa">
+        <i class="bi bi-plus-lg me-1"></i> Abrir mesa
+    </button>
+</div>
+
+{% if mesas %}
+<div class="row g-3">
+    {% for m in mesas %}
+    <div class="col-md-6 col-xl-4">
+        <a class="mesa-card text-decoration-none" href="{% url 'kiosco:mesa_detalle' m.pk %}">
+            <div class="d-flex justify-content-between align-items-start mb-1">
+                <div class="h5 fw-bold text-white mb-0">{{ m.nombre }}</div>
+                <span class="badge bg-primary bg-opacity-25 text-primary">{{ m.items_vis }} ítem{{ m.items_vis|pluralize }}</span>
+            </div>
+            <small class="text-secondary d-block mb-3">
+                <i class="bi bi-clock me-1"></i>Abierta a las {{ m.abierta_en|time:"H:i" }} · hace {{ m.abierta_en|timesince }}
+            </small>
+            <div class="mb-3" style="min-height: 4.2rem;">
+                {% for d in m.preview %}
+                <div class="d-flex justify-content-between small">
+                    <span class="text-truncate pe-2">{{ d.cantidad }}x {{ d.producto.nombre }}</span>
+                    <span class="text-secondary">{{ d.agregado_en|time:"H:i" }}</span>
+                </div>
+                {% empty %}
+                <div class="small text-secondary">Sin consumos todavía</div>
+                {% endfor %}
+                {% if m.mas_items %}<div class="small text-secondary">+ {{ m.mas_items }} más</div>{% endif %}
+            </div>
+            <div class="pt-2 border-top border-secondary-subtle d-flex justify-content-between align-items-end">
+                <span class="text-secondary small fw-semibold text-uppercase">Total acumulado</span>
+                <span class="mesa-total">$ {{ m.total_vis|floatformat:2 }}</span>
+            </div>
+        </a><!-- /mesa-card -->
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="panel-oscuro p-5 text-center text-secondary">
+    <i class="bi bi-grid-3x3-gap fs-1 d-block mb-2 opacity-50"></i>
+    No hay mesas abiertas. Tocá <strong>Abrir mesa</strong> para empezar una cuenta.
+</div>
+{% endif %}
+
+<!-- Modal: abrir mesa -->
+<div class="modal fade" id="modalAbrirMesa" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <h5 class="modal-title fw-bold text-white">Abrir mesa</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <form method="post" action="{% url 'kiosco:abrir_mesa' %}" class="mb-4">
+                    {% csrf_token %}
+                    <div class="text-uppercase fw-bold small text-light mb-2">Acceso rápido</div>
+                    <div class="row g-2">
+                        {% for r in rapidas %}
+                        <div class="col-6">
+                            <button type="submit" name="nombre" value="{{ r.nombre }}" class="btn-mesa-rapida w-100" {% if r.abierta %}disabled title="Ya está abierta"{% endif %}>
+                                {{ r.nombre }}{% if r.abierta %} <small class="d-block text-warning fw-normal">abierta</small>{% endif %}
+                            </button>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </form>
+                <form method="post" action="{% url 'kiosco:abrir_mesa' %}">
+                    {% csrf_token %}
+                    <label class="form-label fw-semibold" for="inputNombreMesa">O con otro nombre</label>
+                    <div class="input-group">
+                        <input type="text" name="nombre" id="inputNombreMesa" class="form-control" maxlength="60"
+                               placeholder="Ej: Vereda, Juan, Cumple..." autocomplete="off" required>
+                        <button type="submit" class="btn btn-primary fw-semibold">Abrir</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

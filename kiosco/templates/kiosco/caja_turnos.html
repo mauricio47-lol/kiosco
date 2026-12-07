@@ -27,6 +27,7 @@
 </div>
 
 {% if turno %}
+{% include "kiosco/_alerta_mesas_abiertas.html" %}
 <!-- Turno abierto -->
 <div class="panel-oscuro p-4 mb-3">
     <div class="d-flex align-items-center gap-3 mb-3">
@@ -285,6 +286,7 @@
                     Compará lo que dice el sistema con lo que realmente contaste. Si algo quedó mal, informá el faltante o el sobrante acá.
                 </p>
 
+                {% include "kiosco/_alerta_mesas_abiertas.html" %}
                 <div class="row g-2 mb-3">
                     <div class="col-6">
                         <div class="rounded p-3 h-100" style="background-color:#1e2631;border:1px solid #334155;">

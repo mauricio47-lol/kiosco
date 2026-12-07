@@ -1,11 +1,20 @@
 from django.urls import path
-from . import views, views_combos, views_excel, views_turnos, views_ventas
+from . import views, views_combos, views_excel, views_mesas, views_mesas_cobro, views_mesas_detalle, views_turnos, views_ventas
 
 app_name = "kiosco"
 
 urlpatterns = [
     path("", views.vista_inicio, name="inicio"),
     path("caja/", views.vista_caja, name="caja"),
+    path("mesas/", views_mesas.vista_mesas, name="mesas"),
+    path("mesas/abrir/", views_mesas.abrir_mesa, name="abrir_mesa"),
+    path("mesas/<uuid:pk>/", views_mesas_detalle.vista_mesa_detalle, name="mesa_detalle"),
+    path("mesas/<uuid:pk>/agregar/", views_mesas_detalle.agregar_item, name="mesa_agregar"),
+    path("mesas/<uuid:pk>/quitar/", views_mesas_detalle.quitar_linea, name="mesa_quitar"),
+    path("mesas/<uuid:pk>/repetir/", views_mesas_detalle.repetir_ultima_ronda, name="mesa_repetir"),
+    path("mesas/<uuid:pk>/cancelar/", views_mesas_detalle.cancelar_mesa, name="mesa_cancelar"),
+    path("mesas/<uuid:pk>/cobrar/", views_mesas_cobro.cobrar_mesa, name="mesa_cobrar"),
+    path("mesas/<uuid:pk>/cobrar-parcial/", views_mesas_cobro.cobrar_parcial, name="mesa_cobrar_parcial"),
     path("productos/", views.vista_stock, name="stock"),
     path("productos/reponer/", views.vista_reponer_stock, name="reponer_stock"),
     path("productos/combo/nuevo/", views_combos.crear_combo, name="crear_combo"),
