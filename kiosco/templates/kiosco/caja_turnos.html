@@ -15,14 +15,30 @@
            title="Descargar el Excel de Control de Caja de este turno">
             <i class="bi bi-file-earmark-excel me-1"></i> Exportar Excel
         </a>
+        <form method="post" action="{% url 'kiosco:respaldar_bd' %}" class="d-inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-info fw-semibold px-3"
+                    title="Guardar ahora una copia de la base de datos en Google Drive">
+                <i class="bi bi-cloud-arrow-up me-1"></i> Respaldar BD en Drive
+            </button>
+        </form>
         <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#modalCerrar">
             <i class="bi bi-lock me-1"></i> Cerrar turno
         </button>
     </div>
     {% else %}
-    <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#modalAbrir">
-        <i class="bi bi-cash-stack me-1"></i> Abrir turno
-    </button>
+    <div class="d-flex flex-wrap gap-2">
+        <form method="post" action="{% url 'kiosco:respaldar_bd' %}" class="d-inline">
+            {% csrf_token %}
+            <button type="submit" class="btn btn-outline-info fw-semibold px-3"
+                    title="Guardar ahora una copia de la base de datos en Google Drive">
+                <i class="bi bi-cloud-arrow-up me-1"></i> Respaldar BD en Drive
+            </button>
+        </form>
+        <button type="button" class="btn btn-primary fw-semibold px-4" data-bs-toggle="modal" data-bs-target="#modalAbrir">
+            <i class="bi bi-cash-stack me-1"></i> Abrir turno
+        </button>
+    </div>
     {% endif %}
 </div>
 

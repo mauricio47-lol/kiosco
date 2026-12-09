@@ -1,3 +1,4 @@
+import logging
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -9,11 +10,13 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from .models import DetalleVenta, Mesa, Venta
+from .backup_db import respaldar_base_datos
 from .excel_caja import cerrar_y_verificar, programar_actualizacion_turno
 from .excel_catalogo import actualizar_catalogo_sync
 from .models_turnos import Turno
 
 CERO = Decimal("0.00")
+logger = logging.getLogger(__name__)
 
 
 def _monto(raw):
@@ -214,5 +217,39 @@ def cerrar_turno(request):
     except Exception:
         messages.warning(request, "El turno se cerró, pero no se pudo actualizar el Excel.")
 
+    # Respaldo de la base de datos en Drive: si el disco/red no está disponible solo se avisa.
+    try:
+        respaldar_base_datos()
+    except Exception:
+        logger.exception("No se pudo respaldar la base de datos al cerrar el turno")
+        messages.info(
+            request,
+            "El turno se cerró, pero no se pudo respaldar la base de datos en Drive. "
+            "Podés reintentar con el botón «Respaldar BD en Drive».",
+        )
+
     messages.success(request, "Turno cerrado correctamente.")
+    return redirect("kiosco:cierre")
+
+
+@require_POST
+def respaldar_bd(request):
+    """Respaldo manual de db.sqlite3 en Drive (botón de Caja)."""
+    try:
+        ruta = respaldar_base_datos()
+    except Exception:
+        logger.exception("Error en el respaldo manual de la base de datos")
+        messages.error(
+            request,
+            "No se pudo respaldar la base de datos. Revisá que la carpeta de Drive esté disponible.",
+        )
+        return redirect("kiosco:cierre")
+
+    if ruta is None:
+        messages.warning(
+            request,
+            "No hay una carpeta de Google Drive configurada (RUTA_CARPETA_DRIVE en el .env).",
+        )
+    else:
+        messages.success(request, f"Base de datos respaldada en Drive: {ruta.name}")
     return redirect("kiosco:cierre")

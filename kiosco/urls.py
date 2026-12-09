@@ -31,6 +31,7 @@ urlpatterns = [
     path("cierre/", views_turnos.vista_caja_turnos, name="cierre"),
     path("cierre/abrir/", views_turnos.abrir_turno, name="abrir_turno"),
     path("cierre/cerrar/", views_turnos.cerrar_turno, name="cerrar_turno"),
+    path("cierre/respaldar-bd/", views_turnos.respaldar_bd, name="respaldar_bd"),
     path("cierre/detalle/<uuid:turno_id>/", views_turnos.detalle_turno, name="detalle_turno"),
     path("cierre/exportar-excel/<uuid:turno_id>/", views_excel.exportar_excel_turno, name="exportar_excel_turno"),
     path("cierre/movimiento/", views.registrar_movimiento_caja, name="registrar_movimiento_caja"),
