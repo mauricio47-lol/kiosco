@@ -1,17 +1,17 @@
 import json
 import uuid
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import DecimalField, ExpressionWrapper, F, Q, Sum
+from django.db.models import Count, DecimalField, ExpressionWrapper, F, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from .excel_caja import programar_actualizacion_por_venta
 from .excel_catalogo import programar_actualizacion_catalogo
@@ -675,6 +675,253 @@ def crear_categoria(request):
         Categoria.objects.create(nombre=nombre)
         messages.success(request, f"Categoría '{nombre}' agregada.")
     return redirect("kiosco:stock")
+
+
+# ------------------------------------------------------------------ gestión de categorías (AJAX)
+def _json_error(mensaje, status=400):
+    return JsonResponse({'ok': False, 'error': mensaje}, status=status)
+
+
+def _uuid_o_none(valor):
+    try:
+        return uuid.UUID(str(valor).strip())
+    except (ValueError, AttributeError):
+        return None
+
+
+def _categorias_con_total():
+    """Todas las categorías con la cantidad de productos activos asignados."""
+    qs = Categoria.objects.annotate(
+        total=Count('productos', filter=Q(productos__activo=True))
+    ).order_by('nombre')
+    return [{'id': str(c.id), 'nombre': c.nombre, 'total': c.total} for c in qs]
+
+
+@require_GET
+def categorias_gestion(request):
+    return JsonResponse({'ok': True, 'categorias': _categorias_con_total()})
+
+
+@require_GET
+def categoria_productos(request, categoria_id):
+    categoria = get_object_or_404(Categoria, pk=categoria_id)
+    productos = Producto.objects.filter(categoria=categoria, activo=True).order_by('nombre')
+    return JsonResponse({
+        'ok': True,
+        'categoria': {'id': str(categoria.id), 'nombre': categoria.nombre},
+        'productos': [
+            {
+                'id': str(p.id),
+                'nombre': p.nombre,
+                'codigo': p.codigo_barras or '',
+                'combo': p.es_combo,
+            }
+            for p in productos
+        ],
+    })
+
+
+@require_POST
+def renombrar_categoria(request, categoria_id):
+    categoria = get_object_or_404(Categoria, pk=categoria_id)
+    nombre = request.POST.get('nombre', '').strip()
+    if not nombre:
+        return _json_error('El nombre de la categoría no puede estar vacío.')
+    if len(nombre) > 100:
+        return _json_error('El nombre no puede superar los 100 caracteres.')
+    if Categoria.objects.filter(nombre__iexact=nombre).exclude(pk=categoria.pk).exists():
+        return _json_error(f"Ya existe una categoría llamada '{nombre}'.")
+    categoria.nombre = nombre
+    categoria.save(update_fields=['nombre'])
+    programar_actualizacion_catalogo()
+    return JsonResponse({
+        'ok': True,
+        'categoria': {'id': str(categoria.id), 'nombre': categoria.nombre},
+    })
+
+
+@require_POST
+def eliminar_categoria(request, categoria_id):
+    """Elimina la categoría; sus productos quedan sin categoría (no se borra ninguno)."""
+    categoria = get_object_or_404(Categoria, pk=categoria_id)
+    nombre = categoria.nombre
+    with transaction.atomic():
+        liberados = Producto.objects.filter(categoria=categoria).update(
+            categoria=None, updated_at=timezone.now()
+        )
+        categoria.delete()
+    programar_actualizacion_catalogo()
+    return JsonResponse({'ok': True, 'nombre': nombre, 'liberados': liberados})
+
+
+@require_POST
+def asignar_categoria_producto(request):
+    """Asigna un producto a una categoría; con categoria_id vacío lo deja sin categoría."""
+    producto_id = _uuid_o_none(request.POST.get('producto_id', ''))
+    if producto_id is None:
+        return _json_error('Producto inválido.')
+    categoria = None
+    categoria_raw = request.POST.get('categoria_id', '').strip()
+    if categoria_raw:
+        categoria_id = _uuid_o_none(categoria_raw)
+        categoria = Categoria.objects.filter(pk=categoria_id).first() if categoria_id else None
+        if categoria is None:
+            return _json_error('La categoría ya no existe.', status=404)
+    with transaction.atomic():
+        producto = Producto.objects.select_for_update().filter(pk=producto_id, activo=True).first()
+        if producto is None:
+            return _json_error('El producto ya no existe o fue dado de baja.', status=404)
+        producto.categoria = categoria
+        producto.save(update_fields=['categoria', 'updated_at'])
+    programar_actualizacion_catalogo()
+    return JsonResponse({
+        'ok': True,
+        'producto_id': str(producto.id),
+        'categoria_id': str(categoria.id) if categoria else '',
+        'categoria_nombre': categoria.nombre if categoria else '',
+        'categorias': _categorias_con_total(),
+    })
+
+
+# ------------------------------------------------------------------ acciones masivas sobre productos
+REDONDEOS_MASIVO = {'0': 0, '10': 10, '50': 50, '100': 100}
+LIMITE_IMPORTE = Decimal('100000000')
+
+
+def _ids_seleccionados(request):
+    try:
+        crudos = json.loads(request.POST.get('ids', '[]'))
+    except json.JSONDecodeError:
+        raise ValueError('No se pudo leer la selección.')
+    if not isinstance(crudos, list) or not crudos:
+        raise ValueError('No hay productos seleccionados.')
+    if len(crudos) > 5000:
+        raise ValueError('Seleccionaste demasiados productos (máximo 5.000).')
+    ids = set()
+    for crudo in crudos:
+        valor = _uuid_o_none(crudo)
+        if valor is None:
+            raise ValueError('La selección contiene productos inválidos.')
+        ids.add(valor)
+    return ids
+
+
+def _porcentaje_masivo(valor):
+    try:
+        pct = Decimal(str(valor).strip().replace(',', '.'))
+    except (InvalidOperation, ValueError):
+        raise ValueError('Ingresá un porcentaje válido (ej: 5, 10 o -5).')
+    if not pct.is_finite():
+        raise ValueError('Ingresá un porcentaje válido (ej: 5, 10 o -5).')
+    if pct <= Decimal('-100') or pct > Decimal('1000'):
+        raise ValueError('El porcentaje debe ser mayor a -100 y hasta 1000.')
+    return pct
+
+
+def _aplicar_porcentaje(importe, pct):
+    """importe + pct %, a 2 decimales (mitad hacia arriba)."""
+    nuevo = importe * (Decimal('100') + pct) / Decimal('100')
+    return nuevo.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+def _redondear_a_multiplo(importe, multiplo, direccion):
+    """Redondea a un múltiplo de $ multiplo (0 = sin redondeo). direccion: 'cercano' o 'arriba'."""
+    importe = importe.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    if multiplo:
+        m = Decimal(multiplo)
+        modo = ROUND_CEILING if direccion == 'arriba' else ROUND_HALF_UP
+        importe = (importe / m).to_integral_value(rounding=modo) * m
+    return importe.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+
+@require_POST
+def acciones_masivas_productos(request):
+    """Acción masiva atómica sobre los productos marcados: categoria | activo | precio."""
+    accion = request.POST.get('accion', '')
+    try:
+        ids = _ids_seleccionados(request)
+        with transaction.atomic():
+            qs = Producto.objects.select_for_update().filter(pk__in=ids)
+            if accion != 'activo':
+                qs = qs.filter(activo=True)
+            productos = list(qs)
+            if not productos:
+                raise ValueError('Los productos seleccionados ya no existen o fueron dados de baja.')
+            ahora = timezone.now()
+            pks = [p.pk for p in productos]
+            cantidad = len(productos)
+            sufijo = '' if cantidad == 1 else 's'
+
+            if accion == 'categoria':
+                categoria = None
+                categoria_raw = request.POST.get('categoria_id', '').strip()
+                if categoria_raw:
+                    categoria_id = _uuid_o_none(categoria_raw)
+                    categoria = Categoria.objects.filter(pk=categoria_id).first() if categoria_id else None
+                    if categoria is None:
+                        raise ValueError('La categoría elegida ya no existe.')
+                Producto.objects.filter(pk__in=pks).update(categoria=categoria, updated_at=ahora)
+                destino = f"la categoría '{categoria.nombre}'" if categoria else 'sin categoría'
+                mensaje = f'{cantidad} producto{sufijo} pasaron a {destino}.'
+
+            elif accion == 'activo':
+                valor = request.POST.get('valor', '')
+                if valor not in ('0', '1'):
+                    raise ValueError('Elegí si querés activar o desactivar los productos.')
+                activo = valor == '1'
+                Producto.objects.filter(pk__in=pks).update(activo=activo, updated_at=ahora)
+                estado = 'activados' if activo else 'desactivados'
+                mensaje = f'{cantidad} producto{sufijo} {estado}.'
+
+            elif accion == 'precio':
+                pct = _porcentaje_masivo(request.POST.get('porcentaje', ''))
+                alcance = request.POST.get('alcance', 'venta')
+                if alcance not in ('venta', 'costo_venta'):
+                    raise ValueError('Alcance de ajuste inválido.')
+                multiplo = REDONDEOS_MASIVO.get(request.POST.get('redondeo', '0'))
+                if multiplo is None:
+                    raise ValueError('Redondeo inválido.')
+                direccion = request.POST.get('direccion', 'cercano')
+                if direccion not in ('cercano', 'arriba'):
+                    raise ValueError('Dirección de redondeo inválida.')
+                if pct == 0 and not multiplo:
+                    raise ValueError('Ingresá un porcentaje distinto de 0 o elegí un redondeo.')
+
+                for p in productos:
+                    nuevo_venta = _redondear_a_multiplo(
+                        _aplicar_porcentaje(p.precio_venta, pct), multiplo, direccion
+                    )
+                    if nuevo_venta <= 0 or nuevo_venta >= LIMITE_IMPORTE:
+                        raise ValueError(
+                            f"El precio de '{p.nombre}' quedaría en $ {nuevo_venta:.2f}, fuera de rango."
+                        )
+                    p.precio_venta = nuevo_venta
+                    # Un combo no tiene costo propio (se calcula con sus componentes)
+                    if alcance == 'costo_venta' and not p.es_combo:
+                        nuevo_costo = _aplicar_porcentaje(p.precio_costo, pct)
+                        if nuevo_costo < 0 or nuevo_costo >= LIMITE_IMPORTE:
+                            raise ValueError(
+                                f"El costo de '{p.nombre}' quedaría en $ {nuevo_costo:.2f}, fuera de rango."
+                            )
+                        p.precio_costo = nuevo_costo
+                    p.updated_at = ahora
+                Producto.objects.bulk_update(
+                    productos, ['precio_venta', 'precio_costo', 'updated_at']
+                )
+                signo = f'{pct.normalize():+f}'
+                que = 'costo y precio de venta' if alcance == 'costo_venta' else 'precio de venta'
+                mensaje = f'Ajuste de {signo}% en {que} aplicado a {cantidad} producto{sufijo}.'
+                if multiplo:
+                    mensaje += f' Precio de venta redondeado a múltiplos de $ {multiplo}.'
+
+            else:
+                raise ValueError('Acción masiva inválida.')
+    except ValueError as e:
+        return _json_error(str(e))
+
+    programar_actualizacion_catalogo()
+    messages.success(request, mensaje)
+    return JsonResponse({'ok': True, 'mensaje': mensaje, 'afectados': cantidad})
 
 
 def vista_ventas(request):
