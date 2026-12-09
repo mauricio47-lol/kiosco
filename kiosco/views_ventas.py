@@ -15,7 +15,7 @@ from django.views.decorators.http import require_POST
 
 from .excel_caja import programar_actualizacion_por_venta, programar_actualizacion_turno
 from .excel_catalogo import programar_actualizacion_catalogo
-from .combos_utils import ajustar_componentes_combo
+from .combos_utils import ajustar_detalle_combo, devolver_parte_detalle
 from .pago_mixto import parsear_montos_mixto
 from .models import DetalleVenta, MovimientoStock, Producto, Venta
 from .models_turnos import Turno
@@ -205,12 +205,12 @@ def vista_ventas(request):
     for d in detalles:
         por_venta.setdefault(d.venta_id, []).append({
             'id': str(d.id),
-            'nombre': d.producto.nombre,
+            'nombre': d.producto.nombre + (' (' + d.detalle_variante + ')' if d.detalle_variante else ''),
             'cantidad': d.cantidad,
             'precio_unitario': float(d.precio_unitario),
             'subtotal': float(d.subtotal),
             'maximo': d.cantidad + (
-                d.producto.stock_disponible if d.producto.es_combo else d.producto.stock_actual
+                0 if d.detalle_variante else (d.producto.stock_disponible if d.producto.es_combo else d.producto.stock_actual)
             ),
         })
 
@@ -304,9 +304,7 @@ def editar_venta(request, venta_id):
 
                 if delta != 0 and d.producto.es_combo:
                     # Combo: el stock se mueve en los componentes (delta>0 = se venden mas)
-                    ajustar_componentes_combo(
-                        d.producto, -delta, 'AJUSTE', 'Edicion de venta #' + str(venta.id)[:8]
-                    )
+                    ajustar_detalle_combo(d, nueva, 'Edicion de venta #' + str(venta.id)[:8])
                 elif delta != 0:
                     producto = Producto.objects.select_for_update().get(pk=d.producto_id)
                     if delta > 0 and producto.stock_actual < delta:
@@ -331,7 +329,7 @@ def editar_venta(request, venta_id):
                 if delta != 0:
                     d.cantidad = nueva
                     d.subtotal = d.precio_unitario * nueva
-                    d.save(update_fields=['cantidad', 'subtotal'])
+                    d.save(update_fields=['cantidad', 'subtotal', 'opciones_combo_json', 'detalle_variante'])
                 total += d.precio_unitario * nueva
 
             venta.metodo_pago = metodo
@@ -377,8 +375,8 @@ def anular_venta(request, venta_id):
         for detalle in detalles:
             if detalle.producto.es_combo:
                 # Un combo no tiene stock propio: se devuelve a cada componente
-                ajustar_componentes_combo(
-                    detalle.producto,
+                devolver_parte_detalle(
+                    detalle,
                     detalle.cantidad,
                     'INGRESO',
                     'Devolucion por anulacion Venta #' + str(venta.id)[:8],

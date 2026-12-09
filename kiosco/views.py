@@ -17,6 +17,7 @@ from .excel_caja import programar_actualizacion_por_venta
 from .excel_catalogo import programar_actualizacion_catalogo
 from .combos_utils import (
     productos_activos_con_estado,
+    items_combo_json,
     productos_para_caja,
     resumen_stock,
     vender_combo,
@@ -200,7 +201,7 @@ def vista_caja(request):
                         raise ValueError(f"Cantidad inválida para {producto.nombre}.")
                     if producto.es_combo:
                         # Una sola linea de detalle (el combo) y descuento de cada componente
-                        total_venta += vender_combo(venta, producto, cantidad)
+                        total_venta += vender_combo(venta, producto, cantidad, item.get("opciones"))
                         continue
                     if producto.stock_actual < cantidad:
                         raise ValueError(
@@ -264,6 +265,7 @@ def vista_caja(request):
             "precio": float(p.precio_venta),
             "stock": p.stock_actual,
             "combo": p.es_combo,
+            "items_combo": items_combo_json(p),
         }
         for p in productos
     ]

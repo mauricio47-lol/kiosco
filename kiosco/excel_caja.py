@@ -249,7 +249,8 @@ def ventas_del_turno(turno):
     detalles = {}
     for d in (DetalleVenta.objects.filter(venta__in=cobradas)
               .select_related("producto").order_by("producto__nombre")):
-        detalles.setdefault(d.venta_id, []).append((d.producto.nombre, d.cantidad))
+        nombre = d.producto.nombre + (f" ({d.detalle_variante})" if d.detalle_variante else "")
+        detalles.setdefault(d.venta_id, []).append((nombre, d.cantidad))
     return [{"total": v.total, "metodo_pago": v.metodo_pago,
              "monto_efectivo": v.monto_efectivo, "monto_transferencia": v.monto_transferencia,
              "hora": timezone.localtime(v.fecha_hora).strftime("%H:%M"),

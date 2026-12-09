@@ -298,6 +298,7 @@
 
 <!-- Catálogo serializado de forma segura por Django -->
 {{ catalogo_json|json_script:"catalogo-data" }}
+{% include "kiosco/_modal_sabores_combo.html" %}
 {% endblock %}
 
 {% block extra_js %}
@@ -377,11 +378,54 @@
     }
 
     function guardarEstado() {
+        carrito.forEach(function (i) { if (!i.clave) i.clave = i.id; });
         localStorage.setItem(STORAGE_KEY, JSON.stringify(carrito));
         renderizarTicket();
     }
 
+    function escHtml(t) {
+        return String(t).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+
+    // Combos con sabores a elegir: abre el selector y agrega una línea propia con lo elegido
     function agregarProducto(prod) {
+        if (!prod) return false;
+        if (prod.combo && window.SaboresCombo && SaboresCombo.requiere(prod)) {
+            if (prod.stock <= 0) {
+                mostrarEstado(`Sin stock disponible de "${prod.nombre}".`, "danger");
+                return false;
+            }
+            SaboresCombo.abrir(prod, 1, function (opciones, nCombos) {
+                agregarLineaConSabores(prod, opciones, nCombos);
+                enfocarScanner();
+            }, enfocarScanner);
+            return true;
+        }
+        return agregarProductoSimple(prod);
+    }
+
+    function agregarLineaConSabores(prod, opciones, n) {
+        const usados = carrito.filter(i => i.id === prod.id).reduce((a, i) => a + i.cantidad, 0);
+        if (usados + n > prod.stock) {
+            mostrarEstado(`Stock máximo alcanzado para "${prod.nombre}" (${prod.stock} u.).`, "warning");
+            return;
+        }
+        carrito.push({
+            id: prod.id,
+            clave: prod.id + "#" + Date.now() + Math.random().toString(36).slice(2, 6),
+            nombre: prod.nombre,
+            precio: prod.precio,
+            cantidad: n,
+            opciones: opciones,
+            variante: SaboresCombo.texto(opciones)
+        });
+        guardarEstado();
+        mostrarEstado(`+${n} ${prod.nombre} (${SaboresCombo.texto(opciones)})`, "success");
+    }
+
+    function agregarProductoSimple(prod) {
         if (!prod) return false;
 
         if (prod.stock <= 0) {
@@ -389,7 +433,7 @@
             return false;
         }
 
-        const existente = carrito.find(item => item.id === prod.id);
+        const existente = carrito.find(item => item.id === prod.id && !item.opciones);
         if (existente) {
             if (existente.cantidad >= prod.stock) {
                 mostrarEstado(`Stock máximo alcanzado para "${prod.nombre}" (${prod.stock} u.).`, "warning");
@@ -416,10 +460,15 @@
     }
 
     function cambiarCantidad(id, delta) {
-        const idx = carrito.findIndex(item => item.id === id);
+        const idx = carrito.findIndex(item => item.clave === id);
+        if (idx !== -1 && carrito[idx].opciones) {
+            mostrarEstado("Para otra cantidad o variante, agregá el combo de nuevo.", "warning");
+            enfocarScanner();
+            return;
+        }
         if (idx === -1) return;
 
-        const prod = mapaPorId[id];
+        const prod = mapaPorId[carrito[idx].id];
         const nuevaCant = carrito[idx].cantidad + delta;
 
         if (nuevaCant <= 0) {
@@ -436,7 +485,7 @@
     }
 
     function eliminarProducto(id) {
-        carrito = carrito.filter(item => String(item.id) !== String(id));
+        carrito = carrito.filter(item => String(item.clave) !== String(id));
         guardarEstado();
         enfocarScanner();
     }
@@ -554,21 +603,22 @@
             <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary-subtle">
                 <div class="pe-2 flex-grow-1" style="min-width: 0;">
                     <div class="fw-semibold text-white small text-truncate">${item.nombre}</div>
+                    ${item.variante ? '<small class="text-info d-block text-truncate" title="' + escHtml(item.variante) + '">' + escHtml(item.variante) + '</small>' : ''}
                     <small class="text-secondary">$ ${item.precio.toFixed(2)} c/u</small>
                 </div>
                 <div class="d-flex align-items-center gap-1">
                     <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0"
-                            onclick="cambiarCantidad('${item.id}', -1)">−</button>
+                            onclick="cambiarCantidad('${item.clave}', -1)">−</button>
                     <span class="fw-bold text-white px-1 small">${item.cantidad}</span>
                     <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0"
-                            onclick="cambiarCantidad('${item.id}', 1)">+</button>
+                            onclick="cambiarCantidad('${item.clave}', 1)">+</button>
                 </div>
                 <div class="fw-bold text-white small text-end ms-1" style="min-width: 68px;">
                     $ ${(item.precio * item.cantidad).toFixed(2)}
                 </div>
                 <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-2"
                         title="Quitar producto del ticket"
-                        onclick="eliminarProducto('${item.id}')">
+                        onclick="eliminarProducto('${item.clave}')">
                     <i class="bi bi-trash"></i>
                 </button>
             </div>
@@ -714,7 +764,7 @@
                 ...item,
                 nombre: mapaPorId[item.id].nombre,
                 precio: mapaPorId[item.id].precio,
-                cantidad: Math.min(item.cantidad, mapaPorId[item.id].stock)
+                cantidad: item.opciones ? item.cantidad : Math.min(item.cantidad, mapaPorId[item.id].stock)
             }));
 
         guardarEstado();

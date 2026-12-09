@@ -148,6 +148,7 @@
 {{ catalogo_json|json_script:"catalogo-data" }}
 {{ estado_inicial|json_script:"mesa-estado" }}
 {% include "kiosco/_mesa_cobro.html" %}
+{% include "kiosco/_modal_sabores_combo.html" %}
 {% endblock %}
 
 {% block extra_js %}
@@ -248,7 +249,10 @@
     // ---- stock en vivo ----
     function aplicarStocks(stocks) {
         if (!stocks) return;
-        catalogo.forEach(p => { p.stock = stocks[p.id] !== undefined ? stocks[p.id] : 0; });
+        catalogo.forEach(p => {
+            p.stock = stocks[p.id] !== undefined ? stocks[p.id] : 0;
+            (p.items_combo || []).forEach(g => g.opciones.forEach(o => { o.stock_actual = stocks[o.id] !== undefined ? stocks[o.id] : 0; }));
+        });
         document.querySelectorAll(".item-grilla").forEach(el => {
             const p = mapaPorId[el.dataset.id];
             if (!p) return;
@@ -315,6 +319,13 @@
         const n = cantidadElegida();
         if (prod.stock <= 0) { mostrarEstado('Sin stock disponible de "' + prod.nombre + '".', "danger"); return false; }
         if (n > prod.stock) { mostrarEstado('Stock insuficiente de "' + prod.nombre + '" (disponible: ' + prod.stock + ").", "warning"); return false; }
+        if (prod.combo && window.SaboresCombo && SaboresCombo.requiere(prod)) {
+            SaboresCombo.abrir(prod, n, function (opciones, nCombos) {
+                accion(URLS.agregar, { producto: prod.id, cantidad: nCombos, opciones: JSON.stringify(opciones) },
+                    "+" + nCombos + " " + prod.nombre + " (" + SaboresCombo.texto(opciones) + ")").then(d => { if (d) inputCantidad.value = 1; });
+            }, enfocarScanner);
+            return true;
+        }
         accion(URLS.agregar, { producto: prod.id, cantidad: n }, "+" + n + " " + prod.nombre).then(d => { if (d) inputCantidad.value = 1; });
         return true;
     }

@@ -6,6 +6,7 @@ from django.shortcuts import redirect
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from .combos_utils import parte_proporcional, sumar_consumos, texto_variante
 from .excel_caja import programar_actualizacion_por_venta
 from .models import DetalleVenta, Venta
 from .models_turnos import Turno
@@ -65,16 +66,22 @@ def _crear_venta(turno, metodo, ef, tr, total, referencia, lineas):
 
     agrupado = {}
     for d, n in lineas:
-        clave = (d.producto_id, d.precio_unitario)
-        cant, sub = agrupado.get(clave, (0, Decimal("0.00")))
-        agrupado[clave] = (cant + n, sub + d.precio_unitario * n)
-    for (producto_id, precio), (cant, sub) in agrupado.items():
+        # Combos: la parte de los sabores que corresponde a las unidades cobradas
+        consumo = parte_proporcional(d.opciones_combo_json, d.cantidad, n) if d.opciones_combo_json else []
+        clave = (d.producto_id, d.precio_unitario, texto_variante(consumo))
+        cant, sub, listas = agrupado.get(clave, (0, Decimal("0.00"), []))
+        listas.append(consumo)
+        agrupado[clave] = (cant + n, sub + d.precio_unitario * n, listas)
+    for (producto_id, precio, _variante), (cant, sub, listas) in agrupado.items():
+        total_consumo = sumar_consumos(listas)
         DetalleVenta.objects.create(
             venta=venta,
             producto_id=producto_id,
             cantidad=cant,
             precio_unitario=precio,
             subtotal=sub,
+            opciones_combo_json=total_consumo,
+            detalle_variante=texto_variante(total_consumo),
         )
     return venta
 
@@ -141,9 +148,15 @@ def cobrar_parcial(request, pk):
                 if n == d.cantidad:
                     d.delete()
                 else:
+                    restante = (
+                        parte_proporcional(d.opciones_combo_json, d.cantidad, d.cantidad - n)
+                        if d.opciones_combo_json else []
+                    )
                     d.cantidad -= n
                     d.subtotal = d.precio_unitario * d.cantidad
-                    d.save(update_fields=["cantidad", "subtotal"])
+                    d.opciones_combo_json = restante
+                    d.detalle_variante = texto_variante(restante)
+                    d.save(update_fields=["cantidad", "subtotal", "opciones_combo_json", "detalle_variante"])
 
             saldada = not mesa.detalles.exists()
             if saldada:

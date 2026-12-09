@@ -51,6 +51,9 @@ class DetalleMesa(models.Model):
     cantidad = models.PositiveIntegerField(default=1)
     precio_unitario = models.DecimalField(max_digits=12, decimal_places=2)
     subtotal = models.DecimalField(max_digits=12, decimal_places=2)
+    # Combos: productos exactos consumidos y texto de la elección (ver DetalleVenta)
+    opciones_combo_json = models.JSONField(default=list, blank=True)
+    detalle_variante = models.CharField(max_length=250, blank=True, default="")
     agregado_en = models.DateTimeField(auto_now_add=True)
 
     class Meta:

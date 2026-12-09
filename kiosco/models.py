@@ -59,6 +59,8 @@ class Producto(models.Model):
 
     @property
     def stock_disponible(self):
+        """Combos: por cada renglón se suman las existencias de sus opciones activas y se divide
+        por la cantidad pedida; el combo disponible es el mínimo entre todos los renglones."""
         if not self.es_combo:
             return self.stock_actual
         if self.combo_vencido:
@@ -66,40 +68,74 @@ class Producto(models.Model):
         items = list(self.items_combo.all())
         if not items:
             return 0
-        return max(0, min(item.producto.stock_actual // max(item.cantidad, 1) for item in items))
+        disponibles = [
+            sum(max(p.stock_actual, 0) for p in item.opciones_lista(solo_activas=True))
+            // max(item.cantidad, 1)
+            for item in items
+        ]
+        return max(0, min(disponibles))
 
     @property
     def costo_calculado(self):
+        """Costo del combo: por renglón, el mayor costo entre sus opciones x cantidad."""
         if not self.es_combo:
             return self.precio_costo
-        from decimal import Decimal
-
-        return sum(
-            ((item.producto.precio_costo or Decimal("0")) * item.cantidad for item in self.items_combo.all()),
-            Decimal("0"),
-        )
+        total = Decimal("0")
+        for item in self.items_combo.all():
+            costos = [(o.precio_costo or Decimal("0")) for o in item.opciones_lista()]
+            total += (max(costos) if costos else Decimal("0")) * item.cantidad
+        return total
 
     @property
     def precio_individual_total(self):
-        from decimal import Decimal
-
-        return sum(
-            ((item.producto.precio_venta or Decimal("0")) * item.cantidad for item in self.items_combo.all()),
-            Decimal("0"),
-        )
+        """Suma de precios por separado: por renglón, el mayor precio entre sus opciones x cantidad."""
+        total = Decimal("0")
+        for item in self.items_combo.all():
+            precios = [(o.precio_venta or Decimal("0")) for o in item.opciones_lista()]
+            total += (max(precios) if precios else Decimal("0")) * item.cantidad
+        return total
 
 
 class ComboItem(models.Model):
+    """Renglón de un combo: `cantidad` unidades a elegir entre `productos_opciones`.
+    Con una sola opción es un componente fijo; con varias, el cajero reparte la cantidad
+    entre los sabores/variantes. `producto` queda como espejo de la primera opción (legado)."""
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     combo = models.ForeignKey(Producto, on_delete=models.CASCADE, related_name="items_combo")
-    producto = models.ForeignKey(Producto, on_delete=models.PROTECT, related_name="en_combos")
+    producto = models.ForeignKey(
+        Producto, on_delete=models.PROTECT, related_name="en_combos", null=True, blank=True
+    )
+    productos_opciones = models.ManyToManyField(Producto, related_name="en_items_combo", blank=True)
+    etiqueta_grupo = models.CharField(max_length=80, blank=True, default="")
     cantidad = models.PositiveIntegerField(default=1)
 
-    class Meta:
-        unique_together = ("combo", "producto")
+    def opciones_lista(self, solo_activas=False):
+        opciones = list(self.productos_opciones.all())
+        if not opciones and self.producto_id:
+            opciones = [self.producto]
+        if solo_activas:
+            opciones = [p for p in opciones if p.activo]
+        return opciones
+
+    @property
+    def etiqueta_visible(self):
+        if self.etiqueta_grupo:
+            return self.etiqueta_grupo
+        opciones = self.opciones_lista()
+        if len(opciones) == 1:
+            return opciones[0].nombre
+        return f"{len(opciones)} opciones"
+
+    @property
+    def resumen(self):
+        n = len(self.opciones_lista())
+        if n > 1 and self.etiqueta_grupo:
+            return f"{self.cantidad}x {self.etiqueta_grupo} ({n} opciones)"
+        return f"{self.cantidad}x {self.etiqueta_visible}"
 
     def __str__(self):
-        return f"{self.cantidad}x {self.producto.nombre} en {self.combo.nombre}"
+        return f"{self.cantidad}x {self.etiqueta_visible} en {self.combo.nombre}"
 
 
 class Venta(models.Model):
@@ -166,6 +202,9 @@ class DetalleVenta(models.Model):
     cantidad = models.PositiveIntegerField()
     precio_unitario = models.DecimalField(max_digits=10, decimal_places=2)
     subtotal = models.DecimalField(max_digits=10, decimal_places=2)
+    # Combos: productos exactos consumidos [{"producto_id", "nombre", "cantidad"}] y texto de la elección
+    opciones_combo_json = models.JSONField(default=list, blank=True)
+    detalle_variante = models.CharField(max_length=250, blank=True, default="")
 
     def __str__(self):
         return f"{self.cantidad}x {self.producto.nombre}"
@@ -196,7 +235,6 @@ class MovimientoStock(models.Model):
         signo = "+" if self.cantidad_delta > 0 else ""
         return f"{self.producto.nombre}: {signo}{self.cantidad_delta} ({self.tipo})"
     
-
 
 
 class MovimientoCaja(models.Model):
