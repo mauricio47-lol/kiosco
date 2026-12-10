@@ -3,6 +3,18 @@
 {% block title %}Caja · Gestor Kiosco{% endblock %}
 
 {% block content %}
+<style>
+    /* Acciones de Turnos anteriores: siempre visible a la derecha aunque la tabla scrollee */
+    .col-acciones {
+        position: sticky;
+        right: 0;
+        z-index: 2;
+        background-color: #26303e;
+        box-shadow: -8px 0 8px -8px rgba(0, 0, 0, .6);
+    }
+    .celda-turno { cursor: pointer; }
+    .celda-turno:hover .turno-nombre { text-decoration: underline; }
+</style>
 <!-- Encabezado con el botón de abrir / cerrar turno -->
 <div class="panel-oscuro p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
     <div>
@@ -133,30 +145,33 @@
             <thead class="text-secondary small border-bottom border-secondary-subtle">
                 <tr>
                     <th class="ps-4">Turno</th>
-                    <th>Abrió</th>
-                    <th>Cerró</th>
                     <th class="text-end text-nowrap">Esperado</th>
                     <th class="text-end text-nowrap">Contado</th>
                     <th class="text-end text-nowrap">Transferencias</th>
                     <th class="text-end text-nowrap">Retirado</th>
                     <th class="text-end text-nowrap">Diferencia</th>
                     <th class="text-center text-nowrap">Observación</th>
-                    <th class="text-end pe-4 text-nowrap">Acciones</th>
+                    <th class="text-end pe-4 text-nowrap col-acciones">Acciones</th>
                 </tr>
             </thead>
             <tbody>
                 {% for t in turnos %}
                 <tr>
-                    <td class="ps-4 fw-semibold text-white">
-                        {{ t.get_nombre_display }}
-                        {% if t.estado == "ABIERTO" %}
-                        <span class="badge bg-success bg-opacity-25 text-success ms-1">Abierto</span>
-                        {% else %}
-                        <span class="badge bg-secondary bg-opacity-25 text-secondary ms-1">Cerrado</span>
-                        {% endif %}
+                    <td class="ps-4 celda-turno" role="button" tabindex="0" title="Ver el detalle de este turno"
+                        data-url="{% url 'kiosco:detalle_turno' t.id %}"
+                        data-titulo="{{ t.get_nombre_display }} · {{ t.abierto_en|date:'d/m/Y H:i' }}">
+                        <div class="fw-semibold text-white text-nowrap">
+                            <span class="turno-nombre">{{ t.get_nombre_display }}</span>
+                            {% if t.estado == "ABIERTO" %}
+                            <span class="badge bg-success bg-opacity-25 text-success ms-1">Abierto</span>
+                            {% else %}
+                            <span class="badge bg-secondary bg-opacity-25 text-secondary ms-1">Cerrado</span>
+                            {% endif %}
+                        </div>
+                        <div class="text-secondary small text-nowrap">
+                            {{ t.abierto_en|date:"d/m/Y H:i" }} → {% if t.cerrado_en %}{{ t.cerrado_en|date:"d/m/Y H:i" }}{% else %}en curso{% endif %}
+                        </div>
                     </td>
-                    <td class="text-secondary small">{{ t.abierto_en|date:"d/m/Y H:i" }}</td>
-                    <td class="text-secondary small">{% if t.cerrado_en %}{{ t.cerrado_en|date:"d/m/Y H:i" }}{% else %}—{% endif %}</td>
                     {% if t.estado == "ABIERTO" %}
                     <td class="text-end text-secondary text-nowrap">—</td>
                     <td class="text-end text-secondary text-nowrap">—</td>
@@ -194,21 +209,21 @@
                         </button>
                         {% endif %}
                     </td>
-                    <td class="text-end pe-4 text-nowrap">
-                        <a href="{% url 'kiosco:exportar_excel_turno' t.id %}" class="btn btn-sm btn-outline-success me-1"
-                           title="Descargar el Excel de Control de Caja de este turno">
-                            <i class="bi bi-file-earmark-excel me-1"></i> Exportar Excel
-                        </a>
-                        <button type="button" class="btn btn-sm btn-outline-primary btn-detalle"
+                    <td class="text-end pe-4 text-nowrap col-acciones">
+                        <button type="button" class="btn btn-sm btn-primary fw-semibold px-3 btn-detalle"
                                 data-url="{% url 'kiosco:detalle_turno' t.id %}"
                                 data-titulo="{{ t.get_nombre_display }} · {{ t.abierto_en|date:'d/m/Y H:i' }}">
                             <i class="bi bi-eye me-1"></i> Detalle
                         </button>
+                        <a href="{% url 'kiosco:exportar_excel_turno' t.id %}" class="btn btn-sm btn-outline-secondary ms-1 px-2"
+                           style="font-size: .75rem;" title="Descargar el Excel de Control de Caja de este turno">
+                            <i class="bi bi-file-earmark-excel"></i> Excel
+                        </a>
                     </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="10" class="text-center text-secondary py-4 small">
+                    <td colspan="8" class="text-center text-secondary py-4 small">
                         No hay turnos en este período.
                     </td>
                 </tr>
@@ -369,7 +384,13 @@
         const titulo = document.getElementById("detalleTitulo");
         const cuerpo = document.getElementById("detalleCuerpo");
 
-        document.querySelectorAll(".btn-detalle").forEach(function (btn) {
+        // Botón Detalle y celda del turno abren el mismo modal
+        document.querySelectorAll(".btn-detalle, .celda-turno").forEach(function (btn) {
+            if (btn.classList.contains("celda-turno")) {
+                btn.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); btn.click(); }
+                });
+            }
             btn.addEventListener("click", async function () {
                 titulo.textContent = "Detalle · " + btn.dataset.titulo;
                 cuerpo.innerHTML = '<div class="text-center text-secondary py-4">Cargando...</div>';
