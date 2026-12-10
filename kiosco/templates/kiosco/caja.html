@@ -1,0 +1,856 @@
+{% extends "kiosco/base_fijo.html" %}
+
+{% block head_extra %}
+<style>
+    .card-producto {
+        background-color: #1e2631;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 0.9rem;
+        cursor: pointer;
+        transition: all 0.12s ease;
+        user-select: none;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .card-producto:hover:not(.sin-stock) {
+        border-color: #3b82f6;
+        background-color: #243040;
+        transform: translateY(-1px);
+    }
+    .card-producto.sin-stock {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+    .ticket-lista {
+        max-height: 360px;
+        overflow-y: auto;
+    }
+    .btn-metodo {
+        background-color: #1e2631;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        color: #e2e8f0;
+        font-weight: 600;
+        padding: 1.1rem 0.5rem;
+        transition: all 0.12s ease;
+    }
+    .btn-metodo:hover { border-color: #3b82f6; background-color: #243040; }
+    .btn-metodo.activo {
+        border-color: #3b82f6;
+        background-color: rgba(59, 130, 246, 0.18);
+        color: #93c5fd;
+    }
+    .btn-metodo kbd {
+        background-color: #0f172a;
+        border: 1px solid #334155;
+        font-size: 0.68rem;
+        margin-left: 0.4rem;
+    }
+</style>
+{% endblock %}
+{% block content %}
+<div class="row g-4">
+    <!-- Columna izquierda: Escáner y grilla de productos -->
+    <div class="col-lg-8">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h1 class="h4 fw-bold text-white mb-0">Nueva Venta</h1>
+                <small class="text-secondary">Escaneá el código de barras o hacé clic en un producto</small>
+            </div>
+            <a href="{% url 'kiosco:stock' %}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-plus-lg me-1"></i> Gestionar productos
+            </a>
+        </div>
+        <!-- Buscador / Lector de código de barras -->
+        <div class="input-group input-group-lg mb-1">
+            <span class="input-group-text text-primary border-end-0">
+                <i class="bi bi-upc-scan"></i>
+            </span>
+            <input type="text" id="inputScanner" class="form-control border-start-0 border-end-0 ps-0"
+                   placeholder="Buscar producto o escanear código de barras..." autofocus autocomplete="off">
+            <span class="input-group-text text-secondary small">
+                <kbd class="bg-dark text-light border border-secondary">F1</kbd>
+            </span>
+        </div>
+        <div id="estadoScanner" class="small mb-2" style="min-height: 1.3rem;"></div>
+
+        <!-- Grilla de productos -->
+        <div class="row g-2" id="grillaProductos">
+            {% for p in productos %}
+            <div class="col-6 col-md-4 col-xl-3 item-grilla"
+                 data-nombre="{{ p.nombre }}"
+                 data-codigo="{{ p.codigo_barras }}"
+                 data-categoria="{{ p.categoria.nombre|default:'General' }}">
+                <div class="card-producto {% if p.stock_actual == 0 %}sin-stock{% endif %}"
+                     onclick="agregarPorId('{{ p.id }}')">
+                    <div class="mb-2">
+                        <div class="fw-semibold text-white lh-sm mb-1">{{ p.nombre }}{% if p.es_combo %} <span class="badge bg-info bg-opacity-25 text-info border border-info-subtle" style="font-size: 0.62rem;">COMBO</span>{% endif %}</div>
+                        <small class="text-secondary d-block font-monospace" style="font-size: 0.72rem;">
+                            {{ p.codigo_barras|default:"Sin código" }}
+                        </small>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-end pt-2 border-top border-secondary-subtle">
+                        <small class="{% if p.stock_actual == 0 %}text-danger{% elif p.stock_actual <= p.stock_minimo %}text-warning{% else %}text-success{% endif %} fw-medium">
+                            Disp. {{ p.stock_actual }}
+                        </small>
+                        <span class="fw-bold text-white">$ {{ p.precio_venta }}</span>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <div class="col-12">
+                <div class="panel-oscuro p-5 text-center text-secondary">
+                    No tenés productos cargados todavía. Andá a <strong>Productos</strong> para dar de alta tu catálogo.
+                </div>
+            </div>
+            {% endfor %}
+            <div class="col-12 d-none" id="grillaSinResultados">
+                <div class="panel-oscuro p-4 text-center text-secondary">No hay productos que coincidan con la búsqueda.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Columna derecha: Ticket y Cobro -->
+    <div class="col-lg-4">
+        <div class="panel-oscuro p-3 d-flex flex-column justify-content-between" style="min-height: 540px;">
+            <div>
+                <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom border-secondary-subtle">
+                    <h2 class="h6 fw-bold text-white mb-0">
+                        <i class="bi bi-receipt me-1 text-primary"></i> Ticket actual
+                    </h2>
+                    <button type="button" id="btnVaciar" class="btn btn-sm btn-link text-danger text-decoration-none p-0 d-none"
+                            onclick="vaciarCarrito()">
+                        Vaciar
+                    </button>
+                </div>
+
+                {% if not turno_abierto %}
+                <div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 small" id="avisoSinTurno" role="alert">
+                    <span><i class="bi bi-exclamation-triangle me-1"></i> <strong>No hay ningún turno abierto.</strong> Abrí uno para poder cobrar.</span>
+                    <button type="button" class="btn btn-sm btn-warning fw-semibold" data-bs-toggle="modal" data-bs-target="#modalAbrirTurno">
+                        <i class="bi bi-cash-stack me-1"></i> Abrir turno
+                    </button>
+                </div>
+                {% endif %}
+
+                <!-- Lista de ítems agregados -->
+                <div id="contenedorTicket" class="ticket-lista">
+                    <div class="text-center text-secondary py-5" id="ticketVacio">
+                        <i class="bi bi-cart3 fs-2 d-block mb-2 opacity-50"></i>
+                        Sin productos en el ticket
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pie del ticket: Total y Cobrar -->
+            <form method="post" id="formCobrar" class="pt-3 border-top border-secondary-subtle mt-3">
+                {% csrf_token %}
+                <input type="hidden" name="carrito_json" id="carrito_json">
+                <input type="hidden" name="metodo_pago" id="inputMetodo" value="">
+
+                <div class="d-flex justify-content-between align-items-baseline mb-3">
+                    <span class="text-secondary fw-semibold">TOTAL</span>
+                    <span class="h2 fw-bold text-white mb-0" id="textoTotal">$ 0.00</span>
+                </div>
+
+                <button type="button" id="btnCobrar" class="btn btn-success btn-lg w-100 fw-bold" disabled onclick="abrirCobro()">
+                    <i class="bi bi-check-circle me-1"></i> Cobrar (F2)
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Finalizar venta (elegir forma de pago) -->
+<div class="modal fade" id="modalCobro" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <h5 class="modal-title fw-bold text-white">Finalizar venta</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="row g-4">
+                    <div class="col-lg-6">
+                        <div class="text-uppercase fw-bold small text-light mb-3">Formas de pago</div>
+                        <div class="row g-2" id="gridMetodos">
+                            <div class="col-6">
+                                <button type="button" class="btn-metodo w-100" data-metodo="EFECTIVO">
+                                    <i class="bi bi-cash-coin me-1"></i> Efectivo <kbd>1</kbd>
+                                </button>
+                            </div>
+                            <div class="col-6">
+                                <button type="button" class="btn-metodo w-100" data-metodo="TRANSFERENCIA">
+                                    <i class="bi bi-bank me-1"></i> Transferencia <kbd>2</kbd>
+                                </button>
+                            </div>
+                            <div class="col-6">
+                                <button type="button" class="btn-metodo w-100" data-metodo="DEBITO">
+                                    <i class="bi bi-credit-card me-1"></i> Débito <kbd>3</kbd>
+                                </button>
+                            </div>
+                            <div class="col-6">
+                                <button type="button" class="btn-metodo w-100" data-metodo="CREDITO">
+                                    <i class="bi bi-credit-card-2-front me-1"></i> Crédito <kbd>4</kbd>
+                                </button>
+                            </div>
+                            <div class="col-12">
+                                <button type="button" class="btn-metodo w-100" data-metodo="MIXTO">
+                                    <i class="bi bi-cash-stack me-1"></i> Mixto (Efectivo + Transf.)
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-6">
+                        <div class="rounded p-3" style="background-color: #1e2631; border: 1px solid #334155;">
+                            <div class="d-flex justify-content-between align-items-end">
+                                <div>
+                                    <div class="small fw-bold text-primary">Total</div>
+                                    <div class="fw-bold text-primary" style="font-size: 2.4rem; line-height: 1.1;" id="cobroTotal">$ 0,00</div>
+                                </div>
+                                <div class="text-end">
+                                    <div class="small text-secondary">Productos</div>
+                                    <div class="fw-semibold text-white" id="cobroProductos">$ 0,00</div>
+                                </div>
+                            </div>
+                            <div class="d-flex justify-content-between mt-2 fw-semibold">
+                                <span id="cobroEstadoTxt" class="text-warning">Falta asignar</span>
+                                <span id="cobroEstadoMonto" class="text-warning">$ 0,00</span>
+                            </div>
+                        </div>
+
+                        <!-- Detalle de la forma de pago elegida -->
+                        <div id="detalleAsignacion" class="d-none mt-3 p-3 rounded" style="background-color: #1b222c; border: 1px solid #334155;">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="fw-semibold text-white" id="asigNombre"></span>
+                                <span class="fw-bold text-white" id="asigMonto"></span>
+                            </div>
+                            <div id="bloqueMixto" class="row g-2 align-items-end mt-2 d-none">
+                                <div class="col-6">
+                                    <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;">Efectivo ($)</label>
+                                    <input type="number" id="mixtoEfectivo" name="monto_efectivo" form="formCobrar" class="form-control form-control-sm" placeholder="0" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="col-6">
+                                    <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;">Transferencia ($)</label>
+                                    <input type="number" id="mixtoTransferencia" name="monto_transferencia" form="formCobrar" class="form-control form-control-sm" placeholder="0" min="0" step="0.01" inputmode="decimal">
+                                </div>
+                                <div class="col-12 small" id="mixtoAviso" style="min-height: 1.2rem;"></div>
+                            </div>
+                            <div id="bloqueVuelto" class="row g-2 align-items-center mt-2 d-none">
+                                <div class="col-6">
+                                    <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;">Paga con ($)</label>
+                                    <input type="number" id="inputPagaCon" class="form-control form-control-sm" placeholder="0" min="0" step="100">
+                                </div>
+                                <div class="col-6 text-end">
+                                    <div class="text-secondary" style="font-size: 0.72rem;">Vuelto</div>
+                                    <div class="fw-bold text-info fs-6" id="textoVuelto">$ 0.00</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle">
+                <button type="button" class="btn btn-outline-light px-4" data-bs-dismiss="modal">Cerrar (ESC)</button>
+                <button type="submit" form="formCobrar" id="btnContinuar" class="btn btn-primary px-4 fw-semibold" disabled>
+                    Continuar <kbd class="ms-1 bg-dark border border-secondary-subtle">F2</kbd>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if not turno_abierto %}
+<!-- Modal: abrir turno desde Nueva Venta (el ticket vive en el navegador y no se pierde) -->
+<div class="modal fade" id="modalAbrirTurno" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" action="{% url 'kiosco:abrir_turno' %}" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="caja">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold">Abrir turno de caja</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label fw-semibold" for="selTurnoCaja">Turno</label>
+                <select name="nombre" id="selTurnoCaja" class="form-select mb-3">
+                    {% for valor, etiqueta in nombres_turno %}
+                    <option value="{{ valor }}" {% if valor == turno_sugerido %}selected{% endif %}>{{ etiqueta }}</option>
+                    {% endfor %}
+                </select>
+                <label class="form-label fw-semibold mb-0" for="inputInicialCaja">Efectivo con el que empezás</label>
+                <div class="form-text mb-2">Plata que hay en el cajón para dar cambio</div>
+                <input type="number" name="efectivo_inicial" id="inputInicialCaja" class="form-control"
+                       step="0.01" min="0" placeholder="{{ cambio_anterior|stringformat:'.2f' }}" required>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary fw-semibold">Abrir turno</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<!-- Catálogo serializado de forma segura por Django -->
+{{ catalogo_json|json_script:"catalogo-data" }}
+{% include "kiosco/_modal_sabores_combo.html" %}
+{% endblock %}
+
+{% block extra_js %}
+{% include "kiosco/_buscador_js.html" %}
+<script>
+    const HAY_TURNO = {% if turno_abierto %}true{% else %}false{% endif %};
+    const catalogo = JSON.parse(document.getElementById("catalogo-data").textContent);
+    const mapaPorId = Object.fromEntries(catalogo.map(p => [p.id, p]));
+    const mapaPorCodigo = Object.fromEntries(catalogo.filter(p => p.codigo).map(p => [p.codigo.toLowerCase(), p]));
+
+    const STORAGE_KEY = "gestor_kiosco_carrito";
+    const NOMBRES_METODO = { EFECTIVO: "Efectivo", TRANSFERENCIA: "Transferencia", DEBITO: "Débito", CREDITO: "Crédito" };
+    const ORDEN_METODOS = ["EFECTIVO", "TRANSFERENCIA", "DEBITO", "CREDITO"];
+    let carrito = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    let timerAutoScan = null;
+    let timerMensaje = null;
+    let metodoElegido = "";
+
+    const inputScanner = document.getElementById("inputScanner");
+    const estadoScanner = document.getElementById("estadoScanner");
+    const inputPagaCon = document.getElementById("inputPagaCon");
+    const textoVuelto = document.getElementById("textoVuelto");
+    const textoTotal = document.getElementById("textoTotal");
+    const btnCobrar = document.getElementById("btnCobrar");
+    const btnVaciar = document.getElementById("btnVaciar");
+    const btnContinuar = document.getElementById("btnContinuar");
+    const inputMetodo = document.getElementById("inputMetodo");
+    const formCobrar = document.getElementById("formCobrar");
+    const modalCobroEl = document.getElementById("modalCobro");
+    const modalCobro = bootstrap.Modal.getOrCreateInstance(modalCobroEl);
+
+    function enfocarScanner() {
+        inputScanner.focus();
+    }
+
+    function mostrarEstado(texto, tipo = "success") {
+        clearTimeout(timerMensaje);
+        const clases = {
+            success: "text-success fw-medium",
+            danger: "text-danger fw-medium",
+            warning: "text-warning fw-medium"
+        };
+        estadoScanner.className = `small mb-2 ${clases[tipo] || "text-secondary"}`;
+        estadoScanner.textContent = texto;
+        timerMensaje = setTimeout(() => {
+            estadoScanner.textContent = "";
+        }, 2800);
+    }
+
+    // ---- Buscador con ranking de relevancia (ver _buscador_js.html) ----
+    const itemsGrilla = Array.from(document.querySelectorAll(".item-grilla")).map((el, idx) => ({
+        el,
+        idx,
+        campos: {
+            nombre: Buscador.normalizar(el.dataset.nombre),
+            codigo: Buscador.normalizar(el.dataset.codigo),
+            categoria: Buscador.normalizar(el.dataset.categoria)
+        }
+    }));
+    const grillaSinResultados = document.getElementById("grillaSinResultados");
+
+    function filtrarGrilla(consulta) {
+        const res = Buscador.evaluar(consulta, itemsGrilla, d => d.campos);
+        res.sort((a, b) => (Number(b.visible) - Number(a.visible)) || (b.score - a.score) || (a.el.idx - b.el.idx));
+        let visibles = 0;
+        res.forEach((r, pos) => {
+            r.el.el.style.order = pos;
+            r.el.el.classList.toggle("d-none", !r.visible);
+            if (r.visible) visibles++;
+        });
+        grillaSinResultados.style.order = itemsGrilla.length + 1;
+        grillaSinResultados.classList.toggle("d-none", visibles > 0 || itemsGrilla.length === 0);
+    }
+
+    function resetearFiltroGrilla() {
+        filtrarGrilla("");
+    }
+
+    function guardarEstado() {
+        carrito.forEach(function (i) { if (!i.clave) i.clave = i.id; });
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(carrito));
+        renderizarTicket();
+    }
+
+    function escHtml(t) {
+        return String(t).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+
+    // Combos con sabores a elegir: abre el selector y agrega una línea propia con lo elegido
+    function agregarProducto(prod) {
+        if (!prod) return false;
+        if (prod.combo && window.SaboresCombo && SaboresCombo.requiere(prod)) {
+            if (prod.stock <= 0) {
+                mostrarEstado(`Sin stock disponible de "${prod.nombre}".`, "danger");
+                return false;
+            }
+            SaboresCombo.abrir(prod, 1, function (opciones, nCombos) {
+                agregarLineaConSabores(prod, opciones, nCombos);
+                enfocarScanner();
+            }, enfocarScanner);
+            return true;
+        }
+        return agregarProductoSimple(prod);
+    }
+
+    function agregarLineaConSabores(prod, opciones, n) {
+        const usados = carrito.filter(i => i.id === prod.id).reduce((a, i) => a + i.cantidad, 0);
+        if (usados + n > prod.stock) {
+            mostrarEstado(`Stock máximo alcanzado para "${prod.nombre}" (${prod.stock} u.).`, "warning");
+            return;
+        }
+        carrito.push({
+            id: prod.id,
+            clave: prod.id + "#" + Date.now() + Math.random().toString(36).slice(2, 6),
+            nombre: prod.nombre,
+            precio: prod.precio,
+            cantidad: n,
+            opciones: opciones,
+            variante: SaboresCombo.texto(opciones)
+        });
+        guardarEstado();
+        mostrarEstado(`+${n} ${prod.nombre} (${SaboresCombo.texto(opciones)})`, "success");
+    }
+
+    function agregarProductoSimple(prod) {
+        if (!prod) return false;
+
+        if (prod.stock <= 0) {
+            mostrarEstado(`Sin stock disponible de "${prod.nombre}".`, "danger");
+            return false;
+        }
+
+        const existente = carrito.find(item => item.id === prod.id && !item.opciones);
+        if (existente) {
+            if (existente.cantidad >= prod.stock) {
+                mostrarEstado(`Stock máximo alcanzado para "${prod.nombre}" (${prod.stock} u.).`, "warning");
+                return false;
+            }
+            existente.cantidad += 1;
+        } else {
+            carrito.push({
+                id: prod.id,
+                nombre: prod.nombre,
+                precio: prod.precio,
+                cantidad: 1
+            });
+        }
+
+        guardarEstado();
+        mostrarEstado(`+1 ${prod.nombre} ($ ${prod.precio.toFixed(2)})`, "success");
+        return true;
+    }
+
+    function agregarPorId(id) {
+        agregarProducto(mapaPorId[id]);
+        enfocarScanner();
+    }
+
+    function cambiarCantidad(id, delta) {
+        const idx = carrito.findIndex(item => item.clave === id);
+        if (idx !== -1 && carrito[idx].opciones) {
+            mostrarEstado("Para otra cantidad o variante, agregá el combo de nuevo.", "warning");
+            enfocarScanner();
+            return;
+        }
+        if (idx === -1) return;
+
+        const prod = mapaPorId[carrito[idx].id];
+        const nuevaCant = carrito[idx].cantidad + delta;
+
+        if (nuevaCant <= 0) {
+            carrito.splice(idx, 1);
+        } else if (prod && nuevaCant > prod.stock) {
+            mostrarEstado(`Stock máximo alcanzado (${prod.stock} u.).`, "warning");
+            enfocarScanner();
+            return;
+        } else {
+            carrito[idx].cantidad = nuevaCant;
+        }
+        guardarEstado();
+        enfocarScanner();
+    }
+
+    function eliminarProducto(id) {
+        carrito = carrito.filter(item => String(item.clave) !== String(id));
+        guardarEstado();
+        enfocarScanner();
+    }
+
+    function vaciarCarrito() {
+        carrito = [];
+        inputPagaCon.value = "";
+        guardarEstado();
+        enfocarScanner();
+    }
+
+    function calcularTotal() {
+        return carrito.reduce((acc, item) => acc + (item.precio * item.cantidad), 0);
+    }
+
+    function fmt(n) {
+        return n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function actualizarVuelto() {
+        const total = calcularTotal();
+        const pagaCon = parseFloat(inputPagaCon.value) || 0;
+        const vuelto = pagaCon - total;
+        if (pagaCon > 0 && vuelto >= 0) {
+            textoVuelto.textContent = `$ ${fmt(vuelto)}`;
+            textoVuelto.className = "fw-bold text-info fs-6";
+        } else if (pagaCon > 0 && vuelto < 0) {
+            textoVuelto.textContent = `Faltan $ ${fmt(Math.abs(vuelto))}`;
+            textoVuelto.className = "fw-bold text-danger fs-6";
+        } else {
+            textoVuelto.textContent = "$ 0,00";
+            textoVuelto.className = "fw-bold text-info fs-6";
+        }
+    }
+
+    // ---- Modal de cobro ----
+    function modalAbierto() {
+        return modalCobroEl.classList.contains("show");
+    }
+
+    function renderizarCobro() {
+        const total = calcularTotal();
+        document.getElementById("cobroTotal").textContent = `$ ${fmt(total)}`;
+        document.getElementById("cobroProductos").textContent = `$ ${fmt(total)}`;
+
+        const asignado = metodoElegido !== "";
+        const txt = document.getElementById("cobroEstadoTxt");
+        const monto = document.getElementById("cobroEstadoMonto");
+        txt.textContent = asignado ? "Todo asignado" : "Falta asignar";
+        monto.textContent = asignado ? "$ 0,00" : `$ ${fmt(total)}`;
+        txt.className = monto.className = asignado ? "text-success" : "text-warning";
+
+        document.querySelectorAll(".btn-metodo").forEach(b => {
+            b.classList.toggle("activo", b.dataset.metodo === metodoElegido);
+        });
+
+        document.getElementById("detalleAsignacion").classList.toggle("d-none", !asignado);
+        document.getElementById("bloqueVuelto").classList.toggle("d-none", metodoElegido !== "EFECTIVO");
+        if (asignado) {
+            document.getElementById("asigNombre").textContent = NOMBRES_METODO[metodoElegido];
+            document.getElementById("asigMonto").textContent = `$ ${fmt(total)}`;
+        }
+        btnContinuar.disabled = !asignado;
+        actualizarVuelto();
+    }
+
+    function elegirMetodo(metodo) {
+        metodoElegido = metodo;
+        inputMetodo.value = metodo;
+        renderizarCobro();
+        if (metodo === "EFECTIVO") setTimeout(() => inputPagaCon.focus(), 60);
+    }
+
+    function abrirCobro() {
+        if (carrito.length === 0 || !HAY_TURNO) return;
+        metodoElegido = "";
+        inputMetodo.value = "";
+        inputPagaCon.value = "";
+        btnContinuar.disabled = true;
+        renderizarCobro();
+        modalCobro.show();
+    }
+
+    document.querySelectorAll(".btn-metodo").forEach(b => {
+        b.addEventListener("click", () => elegirMetodo(b.dataset.metodo));
+    });
+
+    modalCobroEl.addEventListener("hidden.bs.modal", enfocarScanner);
+    inputPagaCon.addEventListener("input", actualizarVuelto);
+    inputPagaCon.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            if (metodoElegido) formCobrar.requestSubmit();
+        }
+    });
+
+    function renderizarTicket() {
+        const contenedor = document.getElementById("contenedorTicket");
+        const total = calcularTotal();
+
+        textoTotal.textContent = `$ ${total.toFixed(2)}`;
+        btnCobrar.disabled = carrito.length === 0 || !HAY_TURNO;
+        btnVaciar.classList.toggle("d-none", carrito.length === 0);
+
+        if (carrito.length === 0) {
+            contenedor.innerHTML = `
+                <div class="text-center text-secondary py-5">
+                    <i class="bi bi-cart3 fs-2 d-block mb-2 opacity-50"></i>
+                    Sin productos en el ticket
+                </div>`;
+            return;
+        }
+
+        contenedor.innerHTML = carrito.map(item => `
+            <div class="d-flex justify-content-between align-items-center py-2 border-bottom border-secondary-subtle">
+                <div class="pe-2 flex-grow-1" style="min-width: 0;">
+                    <div class="fw-semibold text-white small text-truncate">${item.nombre}</div>
+                    ${item.variante ? '<small class="text-info d-block text-truncate" title="' + escHtml(item.variante) + '">' + escHtml(item.variante) + '</small>' : ''}
+                    <small class="text-secondary">$ ${item.precio.toFixed(2)} c/u</small>
+                </div>
+                <div class="d-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0"
+                            onclick="cambiarCantidad('${item.clave}', -1)">−</button>
+                    <span class="fw-bold text-white px-1 small">${item.cantidad}</span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0"
+                            onclick="cambiarCantidad('${item.clave}', 1)">+</button>
+                </div>
+                <div class="fw-bold text-white small text-end ms-1" style="min-width: 68px;">
+                    $ ${(item.precio * item.cantidad).toFixed(2)}
+                </div>
+                <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-2"
+                        title="Quitar producto del ticket"
+                        onclick="eliminarProducto('${item.clave}')">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        `).join("");
+    }
+
+    function procesarCodigoEscaneado(codigoRaw, esConfirmacionExplicita = false) {
+        clearTimeout(timerAutoScan);
+        const codigo = codigoRaw.trim().toLowerCase();
+        if (!codigo) return;
+
+        const prodExacto = mapaPorCodigo[codigo];
+        if (prodExacto) {
+            agregarProducto(prodExacto);
+            inputScanner.value = "";
+            resetearFiltroGrilla();
+            enfocarScanner();
+        } else if (esConfirmacionExplicita) {
+            // Si no es un codigo, Enter agrega el primer resultado de la busqueda (el mas relevante)
+            const primero = itemsGrilla
+                .filter(d => !d.el.classList.contains("d-none"))
+                .sort((a, b) => Number(a.el.style.order) - Number(b.el.style.order))[0];
+            if (primero && Buscador.normalizar(codigoRaw).length > 0 && !/^\d+$/.test(codigo)) {
+                const prod = mapaPorId[primero.el.querySelector(".card-producto").getAttribute("onclick").match(/'([^']+)'/)[1]];
+                if (prod && agregarProducto(prod)) {
+                    inputScanner.value = "";
+                    resetearFiltroGrilla();
+                    enfocarScanner();
+                    return;
+                }
+            }
+            mostrarEstado(`Código "${codigoRaw.trim()}" no encontrado.`, "danger");
+            inputScanner.select();
+        }
+    }
+
+    // Filtrado en vivo (ordenado por relevancia) + auto-agregado cuando coincide el código de barras
+    inputScanner.addEventListener("input", function () {
+        clearTimeout(timerAutoScan);
+        const q = this.value.trim().toLowerCase();
+
+        filtrarGrilla(this.value);
+
+        if (!q) return;
+
+        if (mapaPorCodigo[q]) {
+            const hayCodigoMasLargo = catalogo.some(
+                p => p.codigo.toLowerCase() !== q && p.codigo.toLowerCase().startsWith(q)
+            );
+            timerAutoScan = setTimeout(() => {
+                procesarCodigoEscaneado(q, false);
+            }, hayCodigoMasLargo ? 300 : 30);
+        }
+    });
+
+    // Lectores que envían Enter o Tab al terminar el escaneo
+    inputScanner.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === "Tab") {
+            if (this.value.trim() !== "") {
+                e.preventDefault();
+                procesarCodigoEscaneado(this.value, true);
+            }
+        }
+    });
+
+    // Atajos de teclado
+    document.addEventListener("keydown", function (e) {
+        if (modalAbierto()) {
+            // Dentro del cobro: F2 = Continuar, 1-4 = elegir forma de pago, ESC lo cierra Bootstrap
+            if (e.key === "F2") {
+                e.preventDefault();
+                if (metodoElegido) formCobrar.requestSubmit();
+                return;
+            }
+            const activo = document.activeElement;
+            const escribiendo = activo && activo.tagName === "INPUT";
+            if (!escribiendo && ["1", "2", "3", "4"].includes(e.key)) {
+                elegirMetodo(ORDEN_METODOS[Number(e.key) - 1]);
+            }
+            return;
+        }
+
+        if (e.key === "F1") {
+            e.preventDefault();
+            enfocarScanner();
+            inputScanner.select();
+            return;
+        }
+        if (e.key === "F2" && carrito.length > 0 && HAY_TURNO) {
+            e.preventDefault();
+            abrirCobro();
+            return;
+        }
+
+        const activo = document.activeElement;
+        const estaEnCampoTexto = activo && (
+            activo.tagName === "INPUT" ||
+            activo.tagName === "TEXTAREA" ||
+            activo.tagName === "SELECT"
+        );
+
+        if (!estaEnCampoTexto && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+            enfocarScanner();
+        }
+    });
+
+    // Empaquetar carrito antes de enviar el POST
+    formCobrar.addEventListener("submit", function (e) {
+        if (carrito.length === 0 || !metodoElegido || !HAY_TURNO) {
+            e.preventDefault();
+            return;
+        }
+        document.getElementById("carrito_json").value = JSON.stringify(carrito);
+        inputMetodo.value = metodoElegido;
+        btnContinuar.disabled = true; // evita doble cobro por doble clic
+    });
+
+    // Inicialización al cargar la página
+    document.addEventListener("DOMContentLoaded", function () {
+        const params = new URLSearchParams(window.location.search);
+
+        if (params.get("venta_ok") === "1") {
+            carrito = [];
+            localStorage.removeItem(STORAGE_KEY);
+            window.history.replaceState({}, document.title, window.location.pathname);
+        }
+
+        const codigoUrl = params.get("codigo");
+        const idUrl = params.get("id");
+        if (codigoUrl) {
+            const prod = mapaPorCodigo[codigoUrl.trim().toLowerCase()];
+            if (prod) agregarProducto(prod);
+            window.history.replaceState({}, document.title, window.location.pathname);
+        } else if (idUrl) {
+            const prod = mapaPorId[idUrl];
+            if (prod) agregarProducto(prod);
+            window.history.replaceState({}, document.title, window.location.pathname);
+}
+
+        carrito = carrito
+            .filter(item => mapaPorId[item.id] && mapaPorId[item.id].stock > 0)
+            .map(item => ({
+                ...item,
+                nombre: mapaPorId[item.id].nombre,
+                precio: mapaPorId[item.id].precio,
+                cantidad: item.opciones ? item.cantidad : Math.min(item.cantidad, mapaPorId[item.id].stock)
+            }));
+
+        guardarEstado();
+        enfocarScanner();
+    });
+</script>
+<script>
+// ---- Pago mixto (Efectivo + Transferencia) ----
+(function () {
+    NOMBRES_METODO.MIXTO = "Mixto (Efectivo + Transf.)";
+    const inpEf = document.getElementById("mixtoEfectivo");
+    const inpTr = document.getElementById("mixtoTransferencia");
+    const bloque = document.getElementById("bloqueMixto");
+    const aviso = document.getElementById("mixtoAviso");
+
+    const r2 = n => Math.round(n * 100) / 100;
+    const num = i => { const v = parseFloat(String(i.value).replace(",", ".")); return isNaN(v) ? 0 : v; };
+    const totalActual = () => r2(calcularTotal());
+    const esMixto = () => metodoElegido === "MIXTO";
+
+    function mensaje() {
+        const ef = num(inpEf), tr = num(inpTr), t = totalActual();
+        if (!(ef > 0 && tr > 0)) return "Efectivo y transferencia deben ser mayores a 0.";
+        const dif = r2(t - (ef + tr));
+        if (Math.abs(dif) <= 0.01) return "";
+        return dif > 0 ? `Faltan $ ${dif.toFixed(2)} para llegar al total.` : `Se pasa por $ ${(-dif).toFixed(2)} del total.`;
+    }
+    function pintar() {
+        if (!esMixto()) return;
+        const msg = mensaje();
+        aviso.textContent = msg || "Los importes coinciden con el total.";
+        aviso.className = "col-12 small " + (msg ? "text-warning" : "text-success");
+        btnContinuar.disabled = !!msg;
+    }
+
+    // Efectivo -> transferencia = resto; transferencia -> efectivo = resto
+    inpEf.addEventListener("input", () => {
+        inpTr.value = inpEf.value === "" ? "" : r2(totalActual() - num(inpEf)).toFixed(2);
+        pintar();
+    });
+    inpTr.addEventListener("input", () => {
+        inpEf.value = inpTr.value === "" ? "" : r2(totalActual() - num(inpTr)).toFixed(2);
+        pintar();
+    });
+    [inpEf, inpTr].forEach(i => i.addEventListener("keydown", e => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            if (esMixto() && !mensaje()) formCobrar.requestSubmit();
+        }
+    }));
+
+    // Ganchos sobre las funciones existentes (sin tocar su codigo)
+    const _renderizarCobro = renderizarCobro;
+    renderizarCobro = function () {
+        _renderizarCobro();
+        bloque.classList.toggle("d-none", !esMixto());
+        pintar();
+    };
+    const _elegirMetodo = elegirMetodo;
+    elegirMetodo = function (metodo) {
+        _elegirMetodo(metodo);
+        if (metodo === "MIXTO") setTimeout(() => inpEf.focus(), 60);
+    };
+    const _abrirCobro = abrirCobro;
+    abrirCobro = function () {
+        inpEf.value = "";
+        inpTr.value = "";
+        _abrirCobro();
+    };
+    // Si cambia el carrito con MIXTO elegido, se conserva el efectivo y se recalcula la diferencia
+    const _renderizarTicket = renderizarTicket;
+    renderizarTicket = function () {
+        _renderizarTicket();
+        if (esMixto()) {
+            if (inpEf.value !== "") inpTr.value = r2(totalActual() - num(inpEf)).toFixed(2);
+            pintar();
+        }
+    };
+
+    // Nunca enviar un mixto incompleto o que no cierra con el total
+    formCobrar.addEventListener("submit", function (e) {
+        if (esMixto() && mensaje()) {
+            e.preventDefault();
+            pintar();
+        }
+    });
+})();
+</script>
+{% endblock %}

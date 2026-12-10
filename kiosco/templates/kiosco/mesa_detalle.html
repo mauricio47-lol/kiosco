@@ -1,0 +1,451 @@
+{% extends "kiosco/base_fijo.html" %}
+
+{% block title %}{{ mesa.nombre }} · Gestor Kiosco{% endblock %}
+
+{% block head_extra %}
+<style>
+    .card-producto {
+        background-color: #1e2631;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 0.9rem;
+        cursor: pointer;
+        transition: all 0.12s ease;
+        user-select: none;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+    }
+    .card-producto:hover:not(.sin-stock) {
+        border-color: #3b82f6;
+        background-color: #243040;
+        transform: translateY(-1px);
+    }
+    .card-producto.sin-stock { opacity: 0.45; cursor: not-allowed; }
+    .cuenta-lista { max-height: 380px; overflow-y: auto; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <!-- Izquierda: buscador / lector de códigos y grilla -->
+    <div class="col-lg-8">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <div>
+                <h1 class="h4 fw-bold text-white mb-0">{{ mesa.nombre }}</h1>
+                <small class="text-secondary">Abierta a las {{ mesa.abierta_en|time:"H:i" }} · cada carga queda como una ronda con su hora</small>
+            </div>
+            <a href="{% url 'kiosco:mesas' %}" class="btn btn-sm btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i> Mesas
+            </a>
+        </div>
+
+        <div class="input-group input-group-lg mb-1">
+            <span class="input-group-text text-primary border-end-0"><i class="bi bi-upc-scan"></i></span>
+            <input type="text" id="inputScanner" class="form-control border-start-0 border-end-0 ps-0"
+                   placeholder="Buscar producto o escanear código de barras..." autofocus autocomplete="off">
+            <span class="input-group-text text-secondary small">Cant.</span>
+            <input type="number" id="inputCantidad" class="form-control" value="1" min="1" step="1"
+                   inputmode="numeric" style="max-width: 90px; flex: 0 0 auto;">
+        </div>
+        <div id="estadoScanner" class="small mb-2" style="min-height: 1.3rem;"></div>
+
+        <div class="row g-2" id="grillaProductos">
+            {% for p in productos %}
+            <div class="col-6 col-md-4 col-xl-3 item-grilla"
+                 data-id="{{ p.id }}"
+                 data-nombre="{{ p.nombre }}"
+                 data-codigo="{{ p.codigo_barras|default:'' }}"
+                 data-categoria="{{ p.categoria.nombre|default:'General' }}">
+                <div class="card-producto {% if p.stock_actual <= 0 %}sin-stock{% endif %}">
+                    <div class="mb-2">
+                        <div class="fw-semibold text-white lh-sm mb-1">{{ p.nombre }}{% if p.es_combo %} <span class="badge bg-info bg-opacity-25 text-info border border-info-subtle" style="font-size: 0.62rem;">COMBO</span>{% endif %}</div>
+                        <small class="text-secondary d-block font-monospace" style="font-size: 0.72rem;">{{ p.codigo_barras|default:"Sin código" }}</small>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-end pt-2 border-top border-secondary-subtle">
+                        <small class="disp-stock fw-medium {% if p.stock_actual <= 0 %}text-danger{% elif p.stock_actual <= p.stock_minimo %}text-warning{% else %}text-success{% endif %}">Disp. {{ p.stock_actual }}</small>
+                        <span class="fw-bold text-white">$ {{ p.precio_venta }}</span>
+                    </div>
+                </div>
+            </div>
+            {% empty %}
+            <div class="col-12">
+                <div class="panel-oscuro p-5 text-center text-secondary">No hay productos cargados todavía.</div>
+            </div>
+            {% endfor %}
+            <div class="col-12 d-none" id="grillaSinResultados">
+                <div class="panel-oscuro p-4 text-center text-secondary">No hay productos que coincidan con la búsqueda.</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Derecha: cuenta de la mesa -->
+    <div class="col-lg-4">
+        <div class="panel-oscuro p-3 d-flex flex-column justify-content-between" style="min-height: 540px;">
+            <div>
+                <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom border-secondary-subtle">
+                    <h2 class="h6 fw-bold text-white mb-0"><i class="bi bi-receipt me-1 text-primary"></i> Cuenta</h2>
+                    <small class="text-secondary" id="textoItems">0 ítems</small>
+                </div>
+                <div id="listaCuenta" class="cuenta-lista"></div>
+            </div>
+
+            <div class="pt-3 border-top border-secondary-subtle mt-3">
+                <div class="d-flex justify-content-between align-items-baseline mb-3">
+                    <span class="text-secondary fw-semibold">TOTAL</span>
+                    <span class="h2 fw-bold text-white mb-0" id="textoTotal">$ 0,00</span>
+                </div>
+                <button type="button" id="btnRepetir" class="btn btn-outline-primary w-100 mb-2 d-none"></button>
+                {% if not turno_abierto %}
+                <div class="alert alert-warning py-2 px-3 small mb-2">
+                    <i class="bi bi-exclamation-triangle me-1"></i> <strong>No hay turno abierto.</strong>
+                    <a href="{% url 'kiosco:cierre' %}" class="alert-link">Abrí uno</a> para poder cobrar.
+                </div>
+                {% endif %}
+                <button type="button" id="btnCobrarMesa" class="btn btn-success btn-lg w-100 fw-bold mb-2" data-bs-toggle="modal" data-bs-target="#modalCobrarMesa" disabled>
+                    <i class="bi bi-check-circle me-1"></i> Cerrar y cobrar mesa
+                </button>
+                <button type="button" id="btnDividirCuenta" class="btn btn-outline-warning w-100 mb-2" data-bs-toggle="modal" data-bs-target="#modalDividirCuenta" disabled>
+                    <i class="bi bi-people me-1"></i> Dividir cuenta
+                </button>
+                <button type="button" id="btnVerCuenta" class="btn btn-outline-info w-100 mb-2" data-bs-toggle="modal" data-bs-target="#modalResumenCuenta">
+                    <i class="bi bi-card-text me-1"></i> Ver cuenta
+                </button>
+                <button type="button" id="btnCancelar" class="btn btn-sm btn-link text-danger text-decoration-none w-100">Cancelar mesa</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: resumen listo para mostrar o copiar a WhatsApp -->
+<div class="modal fade" id="modalResumenCuenta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <h5 class="modal-title fw-bold text-white">Cuenta · {{ mesa.nombre }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small text-secondary mb-2">Apertura: <span id="resumenApertura"></span></div>
+                <div id="resumenCuerpo"></div>
+                <div class="d-flex justify-content-between align-items-baseline pt-3 mt-2 border-top border-secondary-subtle">
+                    <span class="fw-semibold text-secondary">Total a pagar</span>
+                    <span class="h3 fw-bold text-white mb-0" id="resumenTotal">$ 0,00</span>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cerrar</button>
+                <button type="button" id="btnCopiarWsp" class="btn btn-success fw-semibold">
+                    <i class="bi bi-whatsapp me-1"></i> Copiar para WhatsApp
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<form id="formCsrf" class="d-none">{% csrf_token %}</form>
+{{ catalogo_json|json_script:"catalogo-data" }}
+{{ estado_inicial|json_script:"mesa-estado" }}
+{% include "kiosco/_mesa_cobro.html" %}
+{% include "kiosco/_modal_sabores_combo.html" %}
+{% endblock %}
+
+{% block extra_js %}
+{% include "kiosco/_buscador_js.html" %}
+<script>
+(function () {
+    const URLS = {
+        agregar: "{% url 'kiosco:mesa_agregar' mesa.pk %}",
+        quitar: "{% url 'kiosco:mesa_quitar' mesa.pk %}",
+        repetir: "{% url 'kiosco:mesa_repetir' mesa.pk %}",
+        cancelar: "{% url 'kiosco:mesa_cancelar' mesa.pk %}"
+    };
+    const CSRF = document.querySelector("#formCsrf [name=csrfmiddlewaretoken]").value;
+    let estado = JSON.parse(document.getElementById("mesa-estado").textContent);
+    const catalogo = JSON.parse(document.getElementById("catalogo-data").textContent);
+    const mapaPorId = Object.fromEntries(catalogo.map(p => [p.id, p]));
+    const mapaPorCodigo = Object.fromEntries(catalogo.filter(p => p.codigo).map(p => [p.codigo.toLowerCase(), p]));
+    const suscriptores = [];
+    let ocupado = false;
+    let timerMensaje = null;
+    let timerAutoScan = null;
+
+    const inputScanner = document.getElementById("inputScanner");
+    const inputCantidad = document.getElementById("inputCantidad");
+    const estadoScanner = document.getElementById("estadoScanner");
+    const btnRepetir = document.getElementById("btnRepetir");
+    const btnCancelar = document.getElementById("btnCancelar");
+    const btnVerCuenta = document.getElementById("btnVerCuenta");
+
+    function fmt(n) {
+        return Number(n).toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function esc(t) {
+        return String(t).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function mostrarEstado(texto, tipo) {
+        clearTimeout(timerMensaje);
+        const clases = { success: "text-success fw-medium", danger: "text-danger fw-medium", warning: "text-warning fw-medium" };
+        estadoScanner.className = "small mb-2 " + (clases[tipo || "success"] || "text-secondary");
+        estadoScanner.textContent = texto;
+        timerMensaje = setTimeout(() => { estadoScanner.textContent = ""; }, 3500);
+    }
+    function enfocarScanner() { inputScanner.focus(); }
+    function cantidadElegida() { return Math.max(1, parseInt(inputCantidad.value, 10) || 1); }
+
+    // API para otros bloques de la pantalla (cobro, división de cuenta)
+    window.MesaUI = {
+        getEstado: () => estado,
+        suscribir: fn => suscriptores.push(fn),
+        fmt: fmt,
+        esc: esc,
+        mostrarEstado: mostrarEstado
+    };
+
+    // ---- comunicación con el servidor ----
+    async function enviar(url, datos) {
+        let resp;
+        try {
+            resp = await fetch(url, {
+                method: "POST",
+                headers: { "X-CSRFToken": CSRF, "X-Requested-With": "XMLHttpRequest" },
+                body: new URLSearchParams(datos)
+            });
+        } catch (e) {
+            mostrarEstado("No se pudo conectar con el servidor.", "danger");
+            return null;
+        }
+        let data = null;
+        try { data = await resp.json(); } catch (e) { data = null; }
+        if (!data) { mostrarEstado("Error inesperado (" + resp.status + ").", "danger"); return null; }
+        if (!data.ok) { mostrarEstado(data.error || "No se pudo completar la acción.", "danger"); return null; }
+        return data;
+    }
+
+    async function accion(url, datos, mensaje) {
+        if (ocupado) return null;
+        ocupado = true;
+        try {
+            const data = await enviar(url, datos);
+            if (!data) return null;
+            if (data.redirect) { window.location.href = data.redirect; return data; }
+            establecerEstado(data);
+            if (mensaje) mostrarEstado(mensaje, "success");
+            return data;
+        } finally {
+            ocupado = false;
+            enfocarScanner();
+        }
+    }
+
+    function establecerEstado(data) {
+        estado = data;
+        aplicarStocks(data.stocks);
+        renderCuenta();
+        suscriptores.forEach(fn => fn(estado));
+    }
+
+    // ---- stock en vivo ----
+    function aplicarStocks(stocks) {
+        if (!stocks) return;
+        catalogo.forEach(p => {
+            p.stock = stocks[p.id] !== undefined ? stocks[p.id] : 0;
+            (p.items_combo || []).forEach(g => g.opciones.forEach(o => { o.stock_actual = stocks[o.id] !== undefined ? stocks[o.id] : 0; }));
+        });
+        document.querySelectorAll(".item-grilla").forEach(el => {
+            const p = mapaPorId[el.dataset.id];
+            if (!p) return;
+            el.querySelector(".card-producto").classList.toggle("sin-stock", p.stock <= 0);
+            const disp = el.querySelector(".disp-stock");
+            disp.textContent = "Disp. " + p.stock;
+            disp.className = "disp-stock fw-medium " + (p.stock <= 0 ? "text-danger" : (p.stock <= p.minimo ? "text-warning" : "text-success"));
+        });
+    }
+
+    // ---- cuenta de la mesa ----
+    function renderCuenta() {
+        const cont = document.getElementById("listaCuenta");
+        document.getElementById("textoTotal").textContent = "$ " + fmt(estado.total_num);
+        document.getElementById("textoItems").textContent = estado.cantidad_items + (estado.cantidad_items === 1 ? " ítem" : " ítems");
+
+        if (!estado.items.length) {
+            cont.innerHTML = '<div class="text-center text-secondary py-5"><i class="bi bi-cup-straw fs-2 d-block mb-2 opacity-50"></i>Todavía no se cargó nada</div>';
+        } else {
+            cont.innerHTML = estado.items.map(i => `
+                <div class="d-flex align-items-center gap-2 py-2 border-bottom border-secondary-subtle">
+                    <small class="text-secondary font-monospace">${esc(i.hora)}</small>
+                    <div class="flex-grow-1" style="min-width: 0;">
+                        <div class="fw-semibold text-white small text-truncate">${i.cantidad}x ${esc(i.nombre)}</div>
+                        <small class="text-secondary">$ ${fmt(i.precio_unitario)} c/u</small>
+                    </div>
+                    <div class="fw-bold text-white small text-end" style="min-width: 70px;">$ ${fmt(i.subtotal)}</div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-0" data-quitar="${i.id}" data-n="1" title="Quitar 1 unidad (devuelve el stock)">−</button>
+                    <button type="button" class="btn btn-sm btn-link text-danger p-0" data-quitar="${i.id}" data-n="todo" title="Quitar la línea (devuelve el stock)"><i class="bi bi-trash"></i></button>
+                </div>`).join("");
+        }
+
+        // Repetir última ronda
+        if (estado.ultima) {
+            const prod = mapaPorId[estado.ultima.producto_id];
+            const alcanza = prod && prod.stock >= estado.ultima.cantidad;
+            btnRepetir.classList.remove("d-none");
+            btnRepetir.innerHTML = '<i class="bi bi-arrow-repeat me-1"></i> Repetir: ' + estado.ultima.cantidad + "x " + esc(estado.ultima.nombre);
+            btnRepetir.disabled = !alcanza;
+            btnRepetir.title = alcanza ? "" : "No hay stock suficiente para repetir";
+        } else {
+            btnRepetir.classList.add("d-none");
+        }
+
+        btnVerCuenta.disabled = estado.items.length === 0;
+        btnCancelar.textContent = estado.cantidad_items === 0 ? "Cancelar mesa" : "Vaciar y cancelar mesa";
+    }
+
+    document.getElementById("listaCuenta").addEventListener("click", function (e) {
+        const b = e.target.closest("[data-quitar]");
+        if (!b) return;
+        accion(URLS.quitar, { detalle: b.dataset.quitar, cantidad: b.dataset.n === "todo" ? "" : b.dataset.n }, "Se quitó el ítem y se devolvió el stock.");
+    });
+    btnRepetir.addEventListener("click", () => accion(URLS.repetir, {}, "Ronda repetida."));
+    btnCancelar.addEventListener("click", function () {
+        const vacia = estado.cantidad_items === 0;
+        if (!vacia && !confirm("Se van a quitar todos los ítems y devolver su stock. ¿Vaciar y cancelar la mesa?")) return;
+        accion(URLS.cancelar, vacia ? {} : { vaciar: "1" });
+    });
+
+    // ---- agregar productos ----
+    function agregarProducto(prod) {
+        if (!prod) return false;
+        const n = cantidadElegida();
+        if (prod.stock <= 0) { mostrarEstado('Sin stock disponible de "' + prod.nombre + '".', "danger"); return false; }
+        if (n > prod.stock) { mostrarEstado('Stock insuficiente de "' + prod.nombre + '" (disponible: ' + prod.stock + ").", "warning"); return false; }
+        if (prod.combo && window.SaboresCombo && SaboresCombo.requiere(prod)) {
+            SaboresCombo.abrir(prod, n, function (opciones, nCombos) {
+                accion(URLS.agregar, { producto: prod.id, cantidad: nCombos, opciones: JSON.stringify(opciones) },
+                    "+" + nCombos + " " + prod.nombre + " (" + SaboresCombo.texto(opciones) + ")").then(d => { if (d) inputCantidad.value = 1; });
+            }, enfocarScanner);
+            return true;
+        }
+        accion(URLS.agregar, { producto: prod.id, cantidad: n }, "+" + n + " " + prod.nombre).then(d => { if (d) inputCantidad.value = 1; });
+        return true;
+    }
+
+    document.getElementById("grillaProductos").addEventListener("click", function (e) {
+        const el = e.target.closest(".item-grilla");
+        if (el) agregarProducto(mapaPorId[el.dataset.id]);
+    });
+
+    // ---- buscador con ranking (ver _buscador_js.html) ----
+    const itemsGrilla = Array.from(document.querySelectorAll(".item-grilla")).map((el, idx) => ({
+        el: el, idx: idx,
+        campos: {
+            nombre: Buscador.normalizar(el.dataset.nombre),
+            codigo: Buscador.normalizar(el.dataset.codigo),
+            categoria: Buscador.normalizar(el.dataset.categoria)
+        }
+    }));
+    const grillaSinResultados = document.getElementById("grillaSinResultados");
+
+    function filtrarGrilla(consulta) {
+        const res = Buscador.evaluar(consulta, itemsGrilla, d => d.campos);
+        res.sort((a, b) => (Number(b.visible) - Number(a.visible)) || (b.score - a.score) || (a.el.idx - b.el.idx));
+        let visibles = 0;
+        res.forEach((r, pos) => {
+            r.el.el.style.order = pos;
+            r.el.el.classList.toggle("d-none", !r.visible);
+            if (r.visible) visibles++;
+        });
+        grillaSinResultados.style.order = itemsGrilla.length + 1;
+        grillaSinResultados.classList.toggle("d-none", visibles > 0 || itemsGrilla.length === 0);
+    }
+
+    function procesarEntrada(textoRaw, explicito) {
+        clearTimeout(timerAutoScan);
+        const codigo = textoRaw.trim().toLowerCase();
+        if (!codigo) return;
+        const exacto = mapaPorCodigo[codigo];
+        if (exacto) {
+            agregarProducto(exacto);
+            inputScanner.value = "";
+            filtrarGrilla("");
+        } else if (explicito) {
+            const primero = itemsGrilla
+                .filter(d => !d.el.classList.contains("d-none"))
+                .sort((a, b) => Number(a.el.style.order) - Number(b.el.style.order))[0];
+            if (primero && !/^\d+$/.test(codigo)) {
+                if (agregarProducto(mapaPorId[primero.el.dataset.id])) {
+                    inputScanner.value = "";
+                    filtrarGrilla("");
+                }
+                return;
+            }
+            mostrarEstado('Código "' + textoRaw.trim() + '" no encontrado.', "danger");
+            inputScanner.select();
+        }
+    }
+
+    inputScanner.addEventListener("input", function () {
+        clearTimeout(timerAutoScan);
+        const q = this.value.trim().toLowerCase();
+        filtrarGrilla(this.value);
+        if (!q || !mapaPorCodigo[q]) return;
+        const hayMasLargo = catalogo.some(p => p.codigo && p.codigo.toLowerCase() !== q && p.codigo.toLowerCase().startsWith(q));
+        timerAutoScan = setTimeout(() => procesarEntrada(q, false), hayMasLargo ? 300 : 30);
+    });
+    inputScanner.addEventListener("keydown", function (e) {
+        if ((e.key === "Enter" || e.key === "Tab") && this.value.trim() !== "") {
+            e.preventDefault();
+            procesarEntrada(this.value, true);
+        }
+    });
+    document.addEventListener("keydown", function (e) {
+        if (document.querySelector(".modal.show")) return;
+        if (e.key === "F1") { e.preventDefault(); enfocarScanner(); inputScanner.select(); return; }
+        const a = document.activeElement;
+        const escribiendo = a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT");
+        if (!escribiendo && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) enfocarScanner();
+    });
+
+    // ---- resumen de la cuenta (mostrar / copiar a WhatsApp) ----
+    function textoWhatsApp() {
+        const lineas = estado.items.map(i => i.hora + " · " + i.cantidad + "x " + i.nombre + " — $ " + fmt(i.subtotal));
+        return ["*Cuenta · " + estado.nombre + "*", "Apertura: " + estado.abierta_hora, ""]
+            .concat(lineas, ["", "*Total a pagar: $ " + fmt(estado.total_num) + "*"]).join("\n");
+    }
+    document.getElementById("modalResumenCuenta").addEventListener("show.bs.modal", function () {
+        document.getElementById("resumenApertura").textContent = estado.abierta_hora + " hs";
+        document.getElementById("resumenTotal").textContent = "$ " + fmt(estado.total_num);
+        document.getElementById("resumenCuerpo").innerHTML = estado.items.map(i => `
+            <div class="d-flex justify-content-between gap-2 py-1 border-bottom border-secondary-subtle">
+                <span><span class="text-secondary font-monospace">${esc(i.hora)}</span> · ${i.cantidad}x ${esc(i.nombre)}</span>
+                <span class="fw-semibold text-white text-nowrap">$ ${fmt(i.subtotal)}</span>
+            </div>`).join("");
+    });
+    async function copiar(texto) {
+        try { await navigator.clipboard.writeText(texto); return true; } catch (e) { /* sigue al plan B */ }
+        const ta = document.createElement("textarea");
+        ta.value = texto;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        let ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        return ok;
+    }
+    document.getElementById("btnCopiarWsp").addEventListener("click", async function () {
+        const btn = this;
+        const original = btn.innerHTML;
+        const ok = await copiar(textoWhatsApp());
+        btn.innerHTML = ok ? '<i class="bi bi-check2 me-1"></i> ¡Copiado!' : "No se pudo copiar";
+        setTimeout(() => { btn.innerHTML = original; }, 2000);
+    });
+
+    // ---- inicio ----
+    aplicarStocks(estado.stocks);
+    renderCuenta();
+    enfocarScanner();
+})();
+</script>
+{% endblock %}

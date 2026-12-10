@@ -1,0 +1,587 @@
+{% extends 'kiosco/base_fijo.html' %}
+
+{% block title %}Reponer stock - Gestor Kiosco{% endblock %}
+
+{% block head_extra %}
+<style>
+    .tabla-ticket th { font-size: 0.78rem; white-space: nowrap; }
+    .tabla-ticket td { vertical-align: middle; }
+    .tabla-ticket input.form-control { min-width: 84px; }
+    .caja-busqueda { position: relative; }
+    #sugerencias { position: absolute; top: 100%; left: 0; right: 0; z-index: 1050; max-height: 320px; overflow-y: auto; margin-top: 4px; }
+    #sugerencias .list-group-item { background-color: #1e2631; border-color: #334155; color: #e2e8f0; }
+    #sugerencias .list-group-item:hover, #sugerencias .list-group-item.activo { background-color: #243040; }
+    .costo-igual { border-color: #facc15 !important; background-color: rgba(250, 204, 21, 0.15) !important; }
+    .costo-mayor { border-color: #ef4444 !important; background-color: rgba(239, 68, 68, 0.18) !important; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class='d-flex justify-content-between align-items-start mb-4'>
+    <div>
+        <h1 class='h3 fw-bold text-white mb-1'>Reponer stock</h1>
+        <p class='text-secondary small mb-0'>Cargá el ticket del proveedor línea por línea. Los productos que no existan se dan de alta al confirmar.</p>
+    </div>
+    <a href='{% url 'kiosco:stock' %}' class='btn btn-outline-secondary'>
+        <i class='bi bi-arrow-left me-1'></i> Volver a Productos
+    </a>
+</div>
+
+<!-- Buscador / lector de codigo de barras -->
+<div class='panel-oscuro p-3 mb-3'>
+    <div class='caja-busqueda'>
+        <div class='input-group input-group-lg'>
+            <span class='input-group-text text-primary border-end-0'><i class='bi bi-upc-scan'></i></span>
+            <input type='text' id='inputBuscar' class='form-control border-start-0 border-end-0 ps-0'
+                   placeholder='Escaneá un código o buscá por nombre...' autofocus autocomplete='off'>
+            <button type='button' id='btnAgregarNuevo' class='btn btn-outline-warning fw-semibold'>+ Agregar como nuevo</button>
+        </div>
+        <div id='sugerencias' class='list-group d-none shadow'></div>
+    </div>
+    <div id='estadoBuscar' class='small mt-2' style='min-height: 1.3rem;'></div>
+</div>
+
+<form method='post' id='formReponer' autocomplete='off'>
+    {% csrf_token %}
+    <input type='hidden' name='lineas_json' id='lineasJson'>
+
+    <div class='panel-oscuro p-0 overflow-hidden'>
+        <div class='table-responsive'>
+            <table class='table table-kiosco tabla-ticket align-middle mb-0'>
+                <thead class='text-secondary small border-bottom border-secondary-subtle'>
+                    <tr>
+                        <th class='ps-3 py-3'>Producto</th>
+                        <th>Cant. ticket</th>
+                        <th>Unid. x bulto <span class='fw-normal'>(opcional)</span></th>
+                        <th>Total pagado ($)</th>
+                        <th>Entran</th>
+                        <th>Costo unitario</th>
+                        <th>Precio público ($) y Ganancia %</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id='tbodyTicket'></tbody>
+            </table>
+        </div>
+        <div id='ticketVacio' class='text-center text-secondary py-5'>
+            <i class='bi bi-receipt fs-2 d-block mb-2 opacity-50'></i>
+            Todavía no cargaste ninguna línea del ticket
+        </div>
+
+        <div class='p-3 border-top border-secondary-subtle'>
+            <div class='row g-3 align-items-end'>
+                <div class='col-md-6'>
+                    <label class='form-label small text-light'>Observación <span class='text-secondary'>(opcional)</span></label>
+                    <input type='text' name='observacion' id='inputObs' maxlength='100' class='form-control'
+                           placeholder='Ej: Compra mayorista' value='{{ observacion_previa }}'>
+                </div>
+                <div class='col-md-3 text-md-end'>
+                    <div class='small text-secondary'>Total del ticket</div>
+                    <div class='h3 fw-bold text-white mb-0' id='totalTicket'>$ 0,00</div>
+                </div>
+                <div class='col-md-3'>
+                    <button type='button' id='btnConfirmar' class='btn btn-success btn-lg fw-bold w-100' disabled>
+                        <i class='bi bi-check-circle me-1'></i> Confirmar compra
+                    </button>
+                </div>
+            </div>
+            <div id='erroresReponer' class='alert alert-danger py-2 small mt-3 mb-0 d-none'></div>
+        </div>
+    </div>
+</form>
+
+<!-- Modal: completar datos de productos nuevos -->
+<div class='modal fade' id='modalProductosNuevos' tabindex='-1' aria-hidden='true'>
+    <div class='modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl'>
+        <div class='modal-content' style='background-color: #26303e; border: 1px solid #334155;'>
+            <div class='modal-header border-bottom border-secondary-subtle'>
+                <div>
+                    <h5 class='modal-title fw-bold text-white mb-0'>Completar datos de productos nuevos</h5>
+                    <small class='text-secondary'>Se darán de alta junto con la compra</small>
+                </div>
+                <button type='button' class='btn-close' data-bs-dismiss='modal'></button>
+            </div>
+            <div class='modal-body' id='cuerpoNuevos'></div>
+            <div class='modal-footer border-top border-secondary-subtle'>
+                <button type='button' class='btn btn-outline-secondary' data-bs-dismiss='modal'>Volver al ticket</button>
+                <button type='button' id='btnGuardarNuevos' class='btn btn-success fw-semibold px-4'>Guardar compra</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{ catalogo_json|json_script:'catalogo-data' }}
+{{ categorias_json|json_script:'categorias-data' }}
+{{ lineas_previas|json_script:'lineas-previas' }}
+{% endblock %}
+
+{% block extra_js %}
+{% include 'kiosco/_buscador_js.html' %}
+<script>
+(function () {
+    var B = window.Buscador;
+    var catalogo = JSON.parse(document.getElementById('catalogo-data').textContent);
+    var categorias = JSON.parse(document.getElementById('categorias-data').textContent);
+    var previas = JSON.parse(document.getElementById('lineas-previas').textContent);
+
+    var porId = {};
+    var porCodigo = {};
+    catalogo.forEach(function (p) {
+        p._c = { nombre: B.normalizar(p.nombre), codigo: B.normalizar(p.codigo), categoria: B.normalizar(p.categoria) };
+        porId[p.id] = p;
+        if (p.codigo) porCodigo[p.codigo.toLowerCase()] = p;
+    });
+
+    var form = document.getElementById('formReponer');
+    var tbody = document.getElementById('tbodyTicket');
+    var ticketVacio = document.getElementById('ticketVacio');
+    var inputBuscar = document.getElementById('inputBuscar');
+    var listaSug = document.getElementById('sugerencias');
+    var estado = document.getElementById('estadoBuscar');
+    var btnConfirmar = document.getElementById('btnConfirmar');
+    var btnNuevo = document.getElementById('btnAgregarNuevo');
+    var erroresEl = document.getElementById('erroresReponer');
+    var modalEl = document.getElementById('modalProductosNuevos');
+    var cuerpoNuevos = document.getElementById('cuerpoNuevos');
+    var btnGuardarNuevos = document.getElementById('btnGuardarNuevos');
+
+    var filas = [];
+    var seq = 0;
+    var sugs = [];
+    var activo = -1;
+    var timerMsg = null;
+
+    // ---------------------------------------------------------------- utilidades
+    function esc(s) {
+        return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/'/g, '&#39;').split(String.fromCharCode(34)).join('&quot;');
+    }
+    function num(v) { var n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? 0 : n; }
+    function fmt(n) { return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+    function r2(n) { return Math.round(n * 100) / 100; }
+    function esEntero(v, min) { var n = Number(v); return String(v).trim() !== '' && Number.isInteger(n) && n >= min; }
+    function esCodigo(q) { return /^[0-9]{6,}$/.test(q); }
+    function entran(f) { return (esEntero(f.cant, 1) && esEntero(f.bulto, 1)) ? Number(f.cant) * Number(f.bulto) : 0; }
+    function costoUnit(f) { var e = entran(f); var t = num(f.total); return (e > 0 && t > 0) ? r2(t / e) : 0; }
+    function filaPorKey(k) { return filas.filter(function (f) { return String(f.key) === String(k); })[0]; }
+    // Sin selector CSS: un valor sin comillas que empieza con numero (data-key=1) es invalido en querySelector
+    function trDe(f) {
+        return Array.prototype.filter.call(tbody.children, function (tr) { return tr.dataset.key === String(f.key); })[0];
+    }
+
+    function msg(texto, tipo) {
+        clearTimeout(timerMsg);
+        estado.className = 'small mt-2 fw-medium text-' + (tipo || 'success');
+        estado.textContent = texto;
+        timerMsg = setTimeout(function () { estado.textContent = ''; }, 3200);
+    }
+
+    function enfocar(f, campo) {
+        var tr = trDe(f);
+        var el = tr && tr.querySelector('[data-campo=' + campo + ']');
+        if (el) { el.focus(); if (el.select) el.select(); }
+    }
+
+    // ------------------------------------------------------------ alta de filas
+    function filaExistente(p, over) {
+        var f = { key: ++seq, id: p.id, nuevo: false, p: p, nombre: p.nombre, codigo: p.codigo, cant: 1, bulto: p.bulto || 1,
+                  total: '', venta: p.precio, pct: '', modo: 'venta', categoria: '', minimo: 3 };
+        if (over) Object.keys(over).forEach(function (k) { f[k] = over[k]; });
+        return f;
+    }
+    function filaNueva(nombre, codigo, over) {
+        var f = { key: ++seq, id: null, nuevo: true, nombre: nombre || '', codigo: codigo || '', cant: 1, bulto: 1,
+                  total: '', venta: '', pct: '', modo: 'venta', categoria: '', minimo: 3 };
+        if (over) Object.keys(over).forEach(function (k) { f[k] = over[k]; });
+        return f;
+    }
+
+    function agregarExistente(p) {
+        var f = filas.filter(function (x) { return !x.nuevo && x.id === p.id; })[0];
+        if (f) {
+            f.cant = (parseInt(f.cant, 10) || 0) + 1;
+            render();
+            enfocar(f, 'total');
+            msg('+1 ' + p.nombre + ' (ya estaba en el ticket)', 'info');
+            return;
+        }
+        f = filaExistente(p);
+        filas.push(f);
+        render();
+        enfocar(f, 'total');
+        msg('Agregado: ' + p.nombre, 'success');
+    }
+
+    function agregarNuevo(nombre, codigo) {
+        var f = null;
+        if (codigo) {
+            f = filas.filter(function (x) { return x.nuevo && x.codigo && x.codigo.toLowerCase() === codigo.toLowerCase(); })[0];
+        }
+        if (f) {
+            f.cant = (parseInt(f.cant, 10) || 0) + 1;
+            render();
+            enfocar(f, 'total');
+            msg('+1 al producto nuevo con código ' + codigo, 'info');
+            return;
+        }
+        f = filaNueva(nombre, codigo);
+        filas.push(f);
+        render();
+        enfocar(f, nombre ? 'total' : 'nombre');
+        msg(codigo ? 'Código ' + codigo + ' no existe: se cargará como producto NUEVO.' : 'Se cargará como producto NUEVO: ' + nombre, 'warning');
+    }
+
+    // ------------------------------------------------------------------ buscador
+    function sugerir(q) {
+        if (!B.normalizar(q)) return [];
+        var res = B.evaluar(q, catalogo, function (p) { return p._c; }).filter(function (r) { return r.visible; });
+        res.sort(function (a, b) { return b.score - a.score; });
+        return res.slice(0, 8).map(function (r) { return r.el; });
+    }
+
+    function cerrarSugerencias() {
+        sugs = [];
+        activo = -1;
+        listaSug.classList.add('d-none');
+        listaSug.innerHTML = '';
+    }
+
+    function mostrarSugerencias(lista) {
+        sugs = lista;
+        activo = -1;
+        if (!lista.length) { cerrarSugerencias(); return; }
+        listaSug.innerHTML = lista.map(function (p, i) {
+            return `<button type='button' class='list-group-item list-group-item-action' data-i='${i}'>` +
+                `<div class='d-flex justify-content-between'><span class='fw-semibold'>${esc(p.nombre)}</span>` +
+                `<span class='text-secondary small'>Stock ${p.stock}</span></div>` +
+                `<small class='text-secondary font-monospace'>${esc(p.codigo || 'Sin código')}</small></button>`;
+        }).join('');
+        listaSug.classList.remove('d-none');
+    }
+
+    function marcarActivo(i) {
+        activo = i;
+        Array.prototype.forEach.call(listaSug.children, function (el, idx) {
+            el.classList.toggle('activo', idx === i);
+            if (idx === i) el.scrollIntoView({ block: 'nearest' });
+        });
+    }
+
+    function seleccionar(p) {
+        inputBuscar.value = '';
+        cerrarSugerencias();
+        agregarExistente(p);
+    }
+
+    function agregarNuevoDesdeTexto(q) {
+        inputBuscar.value = '';
+        cerrarSugerencias();
+        if (esCodigo(q)) agregarNuevo('', q); else agregarNuevo(q, '');
+    }
+
+    function procesarEntrada() {
+        var q = inputBuscar.value.trim();
+        if (!q) return;
+        var exacto = porCodigo[q.toLowerCase()];
+        if (exacto) { seleccionar(exacto); return; }
+        if (activo >= 0 && sugs[activo]) { seleccionar(sugs[activo]); return; }
+        if (!esCodigo(q) && sugs.length) { seleccionar(sugs[0]); return; }
+        agregarNuevoDesdeTexto(q);
+    }
+
+    inputBuscar.addEventListener('input', function () { mostrarSugerencias(sugerir(inputBuscar.value)); });
+    inputBuscar.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); procesarEntrada(); }
+        else if (e.key === 'ArrowDown' && sugs.length) { e.preventDefault(); marcarActivo(Math.min(activo + 1, sugs.length - 1)); }
+        else if (e.key === 'ArrowUp' && sugs.length) { e.preventDefault(); marcarActivo(Math.max(activo - 1, 0)); }
+        else if (e.key === 'Escape') { cerrarSugerencias(); }
+    });
+    listaSug.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-i]');
+        if (b && sugs[b.dataset.i]) seleccionar(sugs[b.dataset.i]);
+    });
+    document.addEventListener('click', function (e) {
+        if (!e.target.closest('.caja-busqueda')) cerrarSugerencias();
+    });
+    btnNuevo.addEventListener('click', function () {
+        var q = inputBuscar.value.trim();
+        if (!q) { msg('Escribí un nombre (o escaneá un código) para agregarlo como nuevo.', 'warning'); inputBuscar.focus(); return; }
+        agregarNuevoDesdeTexto(q);
+    });
+
+    // El Enter del lector de codigos no debe enviar el formulario principal
+    form.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+            e.preventDefault();
+            if (e.target.dataset.campo === 'total') inputBuscar.focus();
+        }
+    });
+
+    // --------------------------------------------------------------------- tabla
+    function filaHtml(f) {
+        var prod;
+        if (f.nuevo) {
+            prod = `<div class='d-flex align-items-center gap-2'><span class='badge bg-info text-dark'>NUEVO</span>` +
+                `<input type='text' class='form-control form-control-sm' style='min-width:180px' data-campo='nombre' maxlength='150' placeholder='Nombre del producto' value='${esc(f.nombre)}'></div>` +
+                (f.codigo ? `<div class='small text-secondary font-monospace mt-1'>Código: ${esc(f.codigo)}</div>` : '');
+        } else {
+            prod = `<div class='fw-semibold text-white'>${esc(f.nombre)}</div>` +
+                `<small class='text-secondary'>Stock actual: ${f.p.stock} · Costo ant.: $ ${fmt(f.p.costo)}</small>`;
+        }
+        var precio = f.nuevo
+            ? `<span class='small text-secondary fst-italic'>Se completa al confirmar</span>`
+            : `<div class='d-flex gap-1' style='min-width:190px'>` +
+              `<div><label class='form-label small text-secondary mb-0'>Precio ($)</label><input type='number' step='0.01' min='0' class='form-control form-control-sm' data-campo='venta' placeholder='$' value='${esc(f.venta)}'></div>` +
+              `<div style='max-width:116px'><label class='form-label small text-secondary mb-0'>Ganancia %</label><div class='input-group input-group-sm'><input type='number' step='0.1' class='form-control' data-campo='pct' placeholder='Ej: 50' value='${esc(f.pct)}'><span class='input-group-text'>%</span></div></div></div>`;
+        return `<tr data-key='${f.key}'>` +
+            `<td class='ps-3 py-3'>${prod}</td>` +
+            `<td><input type='number' min='1' step='1' class='form-control form-control-sm' style='max-width:90px' data-campo='cant' value='${esc(f.cant)}'></td>` +
+            `<td><input type='number' min='1' step='1' class='form-control form-control-sm' style='max-width:90px' data-campo='bulto' value='${esc(f.bulto)}'></td>` +
+            `<td><input type='number' min='0' step='0.01' class='form-control form-control-sm' style='max-width:130px' data-campo='total' placeholder='Ej: 8200' value='${esc(f.total)}'></td>` +
+            `<td><span class='fw-semibold text-white' data-out='entran'>—</span></td>` +
+            `<td><div class='fw-semibold text-white' data-out='costo'>—</div><span class='badge d-none' data-out='cmp'></span></td>` +
+            `<td>${precio}</td>` +
+            `<td class='pe-3 text-end'><button type='button' class='btn btn-sm btn-outline-danger px-2' data-quitar='1' title='Quitar línea'><i class='bi bi-trash'></i></button></td>` +
+            `</tr>`;
+    }
+
+    function render() {
+        tbody.innerHTML = filas.map(filaHtml).join('');
+        ticketVacio.classList.toggle('d-none', filas.length > 0);
+        filas.forEach(function (f) { calcular(f, null); });
+        totales();
+    }
+
+    function calcular(f, editando) {
+        var tr = trDe(f);
+        if (!tr) return;
+        var e = entran(f);
+        var cu = costoUnit(f);
+        tr.querySelector('[data-out=entran]').textContent = e > 0 ? '+' + e + ' u.' : '—';
+        tr.querySelector('[data-out=costo]').textContent = cu > 0 ? '$ ' + fmt(cu) : '—';
+
+        var cmp = tr.querySelector('[data-out=cmp]');
+        cmp.classList.add('d-none');
+        if (!f.nuevo && cu > 0) {
+            var ant = f.p.costo;
+            cmp.classList.remove('d-none');
+            if (ant > 0) {
+                var d = (cu - ant) / ant * 100;
+                if (Math.abs(cu - ant) < 0.005) {
+                    cmp.className = 'badge bg-secondary-subtle text-secondary-emphasis';
+                    cmp.textContent = 'Sin cambio';
+                } else if (d > 0) {
+                    cmp.className = 'badge bg-danger-subtle text-danger-emphasis';
+                    cmp.textContent = '+' + d.toFixed(1) + '%';
+                } else {
+                    cmp.className = 'badge bg-success-subtle text-success-emphasis';
+                    cmp.textContent = d.toFixed(1) + '%';
+                }
+            } else {
+                cmp.className = 'badge bg-secondary-subtle text-secondary-emphasis';
+                cmp.textContent = 'Sin costo previo';
+            }
+        }
+
+        if (!f.nuevo) {
+            var inV = tr.querySelector('[data-campo=venta]');
+            var inP = tr.querySelector('[data-campo=pct]');
+            if (cu > 0) {
+                if (f.modo === 'pct' && String(f.pct).trim() !== '') {
+                    f.venta = r2(cu * (1 + num(f.pct) / 100));
+                    if (editando !== 'venta') inV.value = f.venta;
+                } else {
+                    var v0 = num(f.venta);
+                    f.pct = v0 > 0 ? (((v0 - cu) / cu) * 100).toFixed(1) : '';
+                    if (editando !== 'pct') inP.value = f.pct;
+                }
+            }
+            var v = num(f.venta);
+            inV.classList.remove('costo-igual', 'costo-mayor');
+            if (cu > 0 && v > 0) {
+                if (cu > v) inV.classList.add('costo-mayor');
+                else if (Math.abs(cu - v) < 0.005) inV.classList.add('costo-igual');
+            }
+        }
+    }
+
+    function totales() {
+        var t = filas.reduce(function (acc, f) { return acc + num(f.total); }, 0);
+        document.getElementById('totalTicket').textContent = '$ ' + fmt(t);
+        btnConfirmar.disabled = !filas.some(function (f) { return num(f.total) > 0; });
+    }
+
+    tbody.addEventListener('input', function (e) {
+        var el = e.target;
+        var campo = el.dataset.campo;
+        if (!campo) return;
+        var f = filaPorKey(el.closest('tr').dataset.key);
+        if (!f) return;
+        f[campo] = el.value;
+        if (campo === 'venta') f.modo = 'venta';
+        if (campo === 'pct') f.modo = 'pct';
+        el.classList.remove('is-invalid');
+        calcular(f, campo);
+        totales();
+    });
+
+    tbody.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-quitar]');
+        if (!b) return;
+        var f = filaPorKey(b.closest('tr').dataset.key);
+        filas = filas.filter(function (x) { return x !== f; });
+        render();
+        inputBuscar.focus();
+    });
+
+    // ---------------------------------------------------------------- confirmar
+    function mostrarErrores(lista) {
+        if (!lista.length) { erroresEl.classList.add('d-none'); erroresEl.innerHTML = ''; return; }
+        erroresEl.innerHTML = lista.map(function (t) { return '<div>' + esc(t) + '</div>'; }).join('');
+        erroresEl.classList.remove('d-none');
+    }
+
+    function validar() {
+        var errs = [];
+        tbody.querySelectorAll('.is-invalid').forEach(function (el) { el.classList.remove('is-invalid'); });
+        if (!filas.length) errs.push('Agregá al menos un producto al ticket.');
+        filas.forEach(function (f, i) {
+            var tr = trDe(f);
+            var ref = 'Línea ' + (i + 1) + (f.nombre ? ' (' + f.nombre + ')' : '');
+            function marcar(campo) { var el = tr.querySelector('[data-campo=' + campo + ']'); if (el) el.classList.add('is-invalid'); }
+            if (!esEntero(f.cant, 1)) { errs.push(ref + ': la cantidad del ticket debe ser un entero de 1 o más.'); marcar('cant'); }
+            if (!esEntero(f.bulto, 1)) { errs.push(ref + ': las unidades por bulto deben ser un entero de 1 o más.'); marcar('bulto'); }
+            if (!(num(f.total) > 0)) { errs.push(ref + ': ingresá el total pagado (mayor a 0).'); marcar('total'); }
+        });
+        return errs;
+    }
+
+    function enviar() {
+        var payload = filas.map(function (f) {
+            return { id: f.id, nuevo: f.nuevo, nombre: f.nombre, codigo: f.codigo, cant: f.cant, bulto: f.bulto,
+                     total: f.total, precio_venta: f.venta, categoria: f.categoria, stock_minimo: f.minimo };
+        });
+        document.getElementById('lineasJson').value = JSON.stringify(payload);
+        btnConfirmar.disabled = true;
+        btnGuardarNuevos.disabled = true;
+        form.submit();
+    }
+
+    btnConfirmar.addEventListener('click', function () {
+        var errs = validar();
+        mostrarErrores(errs);
+        if (errs.length) return;
+        var nuevos = filas.filter(function (f) { return f.nuevo; });
+        if (nuevos.length) abrirModalNuevos(nuevos); else enviar();
+    });
+
+    // ------------------------------------------------- modal de productos nuevos
+    function opcionesCategoria(sel) {
+        return `<option value=''>Sin categoría (General)</option>` + categorias.map(function (c) {
+            return `<option value='${esc(c.id)}' ${c.id === sel ? 'selected' : ''}>${esc(c.nombre)}</option>`;
+        }).join('');
+    }
+
+    function cardNuevo(f) {
+        var e = entran(f);
+        var cu = costoUnit(f);
+        var v = num(f.venta);
+        var pct = (v > 0 && cu > 0) ? (((v - cu) / cu) * 100).toFixed(1) : '';
+        return `<div class='p-3 mb-3 rounded' style='background-color:#1e2631; border:1px solid #334155' data-key='${f.key}'>` +
+            `<div class='d-flex justify-content-between flex-wrap gap-2 mb-3'><span class='badge bg-info text-dark align-self-start'>NUEVO</span>` +
+            `<div class='small text-secondary'>Stock inicial: <strong class='text-white'>+${e} u.</strong> · Costo unitario: <strong class='text-white'>$ ${fmt(cu)}</strong></div></div>` +
+            `<div class='row g-3'>` +
+            `<div class='col-md-6'><label class='form-label small text-light'>Nombre del producto <span class='text-warning'>*</span></label><input type='text' class='form-control' data-m='nombre' maxlength='150' value='${esc(f.nombre)}'></div>` +
+            `<div class='col-md-6'><label class='form-label small text-light'>Código de barras <span class='text-secondary'>(opcional)</span></label><input type='text' class='form-control font-monospace' data-m='codigo' maxlength='50' placeholder='Escaneá o escribí el código' value='${esc(f.codigo)}'></div>` +
+            `<div class='col-md-3'><label class='form-label small text-light'>Ganancia (%)</label><input type='number' step='0.1' class='form-control' data-m='pct' placeholder='Ej: 35' value='${pct}'></div>` +
+            `<div class='col-md-3'><label class='form-label small text-light'>Precio de venta <span class='text-warning'>*</span></label><input type='number' step='0.01' min='0' class='form-control' data-m='venta' value='${esc(f.venta)}'></div>` +
+            `<div class='col-md-3'><label class='form-label small text-light'>Categoría</label><select class='form-select' data-m='categoria'>${opcionesCategoria(f.categoria)}</select></div>` +
+            `<div class='col-md-3'><label class='form-label small text-light'>Stock mínimo (alerta)</label><input type='number' step='1' min='0' class='form-control' data-m='minimo' value='${esc(f.minimo)}'></div>` +
+            `</div><div class='text-danger small mt-2 d-none' data-m-error='1'></div></div>`;
+    }
+
+    function abrirModalNuevos(nuevos) {
+        cuerpoNuevos.innerHTML = nuevos.map(cardNuevo).join('');
+        btnGuardarNuevos.disabled = false;
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    modalEl.addEventListener('shown.bs.modal', function () {
+        var primero = cuerpoNuevos.querySelector('[data-m=nombre]');
+        var vacio = Array.prototype.filter.call(cuerpoNuevos.querySelectorAll('[data-m=nombre]'), function (i) { return !i.value.trim(); })[0];
+        (vacio || cuerpoNuevos.querySelector('[data-m=venta]') || primero).focus();
+    });
+    modalEl.addEventListener('hidden.bs.modal', function () { inputBuscar.focus(); });
+
+    cuerpoNuevos.addEventListener('input', function (e) {
+        var el = e.target;
+        var m = el.dataset.m;
+        if (!m) return;
+        var card = el.closest('[data-key]');
+        var f = filaPorKey(card.dataset.key);
+        if (!f) return;
+        var cu = costoUnit(f);
+        var inV = card.querySelector('[data-m=venta]');
+        var inP = card.querySelector('[data-m=pct]');
+        card.querySelector('[data-m-error]').classList.add('d-none');
+        if (m === 'pct') {
+            if (cu > 0 && el.value.trim() !== '') { f.venta = r2(cu * (1 + num(el.value) / 100)); inV.value = f.venta; }
+        } else if (m === 'venta') {
+            f.venta = el.value;
+            var v = num(el.value);
+            inP.value = (cu > 0 && v > 0) ? (((v - cu) / cu) * 100).toFixed(1) : '';
+        } else {
+            f[m] = el.value;
+        }
+    });
+
+    // El Enter del lector (en el campo codigo o en cualquiera del modal) no debe enviar nada
+    cuerpoNuevos.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+            e.preventDefault();
+            var campos = Array.prototype.slice.call(cuerpoNuevos.querySelectorAll('input, select'));
+            var i = campos.indexOf(e.target);
+            if (i >= 0 && i < campos.length - 1) campos[i + 1].focus();
+        }
+    });
+
+    btnGuardarNuevos.addEventListener('click', function () {
+        var todoOk = true;
+        var vistos = {};
+        filas.filter(function (f) { return f.nuevo; }).forEach(function (f) {
+            var card = Array.prototype.filter.call(cuerpoNuevos.children, function (c) { return c.dataset.key === String(f.key); })[0];
+            var err = '';
+            var cod = String(f.codigo || '').trim().toLowerCase();
+            if (!String(f.nombre || '').trim()) err = 'Ingresá el nombre del producto.';
+            else if (!(num(f.venta) > 0)) err = 'El precio de venta debe ser mayor a 0.';
+            else if (!esEntero(f.minimo, 0)) err = 'El stock mínimo debe ser un entero de 0 o más.';
+            else if (cod && porCodigo[cod]) err = 'Ese código de barras ya pertenece a ' + porCodigo[cod].nombre + '.';
+            else if (cod && vistos[cod]) err = 'Ese código de barras está repetido en otro producto nuevo.';
+            if (cod) vistos[cod] = true;
+            var box = card.querySelector('[data-m-error]');
+            box.textContent = err;
+            box.classList.toggle('d-none', !err);
+            if (err) todoOk = false;
+        });
+        if (todoOk) enviar();
+    });
+
+    // ---------------------------------- restaurar el ticket si el servidor lo rechazó
+    previas.forEach(function (l) {
+        if (!l || typeof l !== 'object') return;
+        if (l.nuevo) {
+            filas.push(filaNueva(l.nombre, l.codigo, {
+                cant: l.cant, bulto: l.bulto, total: l.total, venta: l.precio_venta == null ? '' : l.precio_venta,
+                categoria: l.categoria || '', minimo: (l.stock_minimo == null || l.stock_minimo === '') ? 3 : l.stock_minimo
+            }));
+        } else if (porId[l.id]) {
+            filas.push(filaExistente(porId[l.id], {
+                cant: l.cant, bulto: l.bulto, total: l.total,
+                venta: (l.precio_venta == null || l.precio_venta === '') ? porId[l.id].precio : l.precio_venta
+            }));
+        }
+    });
+    render();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,253 @@
+{% comment %}
+    Modales de cobro de la mesa: "Cerrar y cobrar" (total) y "Dividir cuenta" (calculadora + pago parcial).
+    Se incluye desde mesa_detalle.html y usa window.MesaUI (estado en vivo de la mesa).
+{% endcomment %}
+<style>
+    .btn-pago {
+        background-color: #1e2631;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        color: #e2e8f0;
+        font-weight: 600;
+        padding: 0.8rem 0.4rem;
+        transition: all 0.12s ease;
+    }
+    .btn-pago:hover { border-color: #3b82f6; background-color: #243040; }
+    .btn-pago.activo { border-color: #3b82f6; background-color: rgba(59, 130, 246, 0.18); color: #93c5fd; }
+</style>
+
+<!-- Modal: cerrar y cobrar (cobro total) -->
+<div class="modal fade" id="modalCobrarMesa" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" action="{% url 'kiosco:mesa_cobrar' mesa.pk %}" id="formCobrarMesa" class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            {% csrf_token %}
+            <input type="hidden" name="total_visto" id="cobro-total-visto" value="">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <h5 class="modal-title fw-bold text-white">Cerrar y cobrar · {{ mesa.nombre }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                {% if not turno_abierto %}
+                <div class="alert alert-warning py-2 small">
+                    <i class="bi bi-exclamation-triangle me-1"></i> <strong>No hay ningún turno abierto.</strong>
+                    <a href="{% url 'kiosco:cierre' %}" class="alert-link">Abrí un turno</a> para poder cobrar.
+                </div>
+                {% endif %}
+                <div class="rounded p-3 mb-3" style="background-color: #1e2631; border: 1px solid #334155;">
+                    <div class="small fw-bold text-primary">Total a cobrar</div>
+                    <div class="fw-bold text-primary" style="font-size: 2.2rem; line-height: 1.1;" id="cobro-total">$ 0,00</div>
+                </div>
+                <div class="text-uppercase fw-bold small text-light mb-2">Forma de pago</div>
+                {% include "kiosco/_mesa_pago_campos.html" with prefijo="cobro" %}
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" id="cobro-submit" class="btn btn-success fw-semibold px-4" disabled>Confirmar cobro</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: dividir cuenta -->
+<div class="modal fade" id="modalDividirCuenta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <form method="post" action="{% url 'kiosco:mesa_cobrar_parcial' mesa.pk %}" id="formParcial" class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            {% csrf_token %}
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <h5 class="modal-title fw-bold text-white">Dividir cuenta · {{ mesa.nombre }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                {% if not turno_abierto %}
+                <div class="alert alert-warning py-2 small">
+                    <i class="bi bi-exclamation-triangle me-1"></i> <strong>No hay ningún turno abierto.</strong>
+                    <a href="{% url 'kiosco:cierre' %}" class="alert-link">Abrí un turno</a> para poder cobrar.
+                </div>
+                {% endif %}
+
+                <div class="rounded p-3 mb-4" style="background-color: #1e2631; border: 1px solid #334155;">
+                    <div class="fw-bold text-white mb-2">Partes iguales <small class="text-secondary fw-normal">(solo informativo)</small></div>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-5">
+                            <label class="form-label text-secondary mb-0 small" for="dividirN">Dividir entre N personas</label>
+                            <input type="number" id="dividirN" class="form-control" min="1" max="50" step="1" value="2" inputmode="numeric">
+                        </div>
+                        <div class="col-7 text-end">
+                            <div class="small text-secondary">Le corresponde a cada uno</div>
+                            <div class="h4 fw-bold text-info mb-0" id="dividirCadaUno">$ 0,00</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fw-bold text-white mb-1">Cobrar ahora solo algunos ítems</div>
+                <div class="small text-secondary mb-2">Elegí cuántas unidades de cada línea se pagan ahora (0 = no se cobra).</div>
+                <div id="parcialLineas"></div>
+                <div class="d-flex justify-content-between align-items-baseline pt-3 mt-1">
+                    <span class="fw-semibold text-secondary">A cobrar ahora</span>
+                    <span class="h4 fw-bold text-white mb-0" id="parcialTotal">$ 0,00</span>
+                </div>
+                <div class="small text-info" id="parcialAviso" style="min-height: 1.2rem;"></div>
+
+                <div class="text-uppercase fw-bold small text-light mb-2 mt-3">Forma de pago</div>
+                {% include "kiosco/_mesa_pago_campos.html" with prefijo="parcial" %}
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" id="parcial-submit" class="btn btn-success fw-semibold px-4" disabled>Cobrar ítems seleccionados</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    const UI = window.MesaUI;
+    const HAY_TURNO = {{ turno_abierto|yesno:"true,false" }};
+    const r2 = n => Math.round(n * 100) / 100;
+    const num = el => { const v = parseFloat(String(el.value).replace(",", ".")); return isNaN(v) ? 0 : v; };
+
+    // Botones de la pantalla: solo con turno abierto y mesa con ítems
+    const btnCobrarMesa = document.getElementById("btnCobrarMesa");
+    const btnDividir = document.getElementById("btnDividirCuenta");
+    function actualizarBotones(e) {
+        const habilitado = HAY_TURNO && e.cantidad_items > 0;
+        btnCobrarMesa.disabled = !habilitado;
+        btnDividir.disabled = !habilitado;
+    }
+    UI.suscribir(actualizarBotones);
+    actualizarBotones(UI.getEstado());
+
+    // Selector de forma de pago (efectivo / transferencia / mixto con diferencia automática)
+    function crearPago(prefijo, getTotal, onChange) {
+        const inpMetodo = document.getElementById(prefijo + "-metodo");
+        const bloque = document.getElementById(prefijo + "-mixto");
+        const inpEf = document.getElementById(prefijo + "-ef");
+        const inpTr = document.getElementById(prefijo + "-tr");
+        const aviso = document.getElementById(prefijo + "-aviso");
+        const botones = Array.from(document.querySelectorAll('[data-pago="' + prefijo + '"]'));
+
+        function mensajeMixto() {
+            const ef = num(inpEf), tr = num(inpTr), t = r2(getTotal());
+            if (!(ef > 0 && tr > 0)) return "Efectivo y transferencia deben ser mayores a 0.";
+            const dif = r2(t - (ef + tr));
+            if (Math.abs(dif) <= 0.01) return "";
+            return dif > 0 ? "Faltan $ " + UI.fmt(dif) + " para llegar al total." : "Se pasa por $ " + UI.fmt(-dif) + " del total.";
+        }
+        function valido() {
+            const m = inpMetodo.value;
+            if (!HAY_TURNO || !m) return false;
+            return m === "MIXTO" ? !mensajeMixto() : true;
+        }
+        function pintar() {
+            botones.forEach(b => b.classList.toggle("activo", b.dataset.metodo === inpMetodo.value));
+            const mixto = inpMetodo.value === "MIXTO";
+            bloque.classList.toggle("d-none", !mixto);
+            if (mixto) {
+                const msg = mensajeMixto();
+                aviso.textContent = msg || "Los importes coinciden con el total.";
+                aviso.className = "col-12 small " + (msg ? "text-warning" : "text-success");
+            }
+            onChange();
+        }
+        botones.forEach(b => b.addEventListener("click", function () {
+            inpMetodo.value = b.dataset.metodo;
+            pintar();
+            if (b.dataset.metodo === "MIXTO") setTimeout(() => inpEf.focus(), 60);
+        }));
+        inpEf.addEventListener("input", function () {
+            inpTr.value = inpEf.value === "" ? "" : r2(getTotal() - num(inpEf)).toFixed(2);
+            pintar();
+        });
+        inpTr.addEventListener("input", function () {
+            inpEf.value = inpTr.value === "" ? "" : r2(getTotal() - num(inpTr)).toFixed(2);
+            pintar();
+        });
+        return {
+            valido: valido,
+            pintar: pintar,
+            reiniciar: function () { inpMetodo.value = ""; inpEf.value = ""; inpTr.value = ""; pintar(); }
+        };
+    }
+
+    // ---- Cobro total ----
+    const modalCobro = document.getElementById("modalCobrarMesa");
+    const submitCobro = document.getElementById("cobro-submit");
+    let totalCobro = 0;
+    function actualizarCobro() { submitCobro.disabled = !(totalCobro > 0 && pagoCobro.valido()); }
+    const pagoCobro = crearPago("cobro", () => totalCobro, actualizarCobro);
+    modalCobro.addEventListener("show.bs.modal", function () {
+        const e = UI.getEstado();
+        totalCobro = e.total_num;
+        document.getElementById("cobro-total").textContent = "$ " + UI.fmt(totalCobro);
+        document.getElementById("cobro-total-visto").value = e.total;
+        pagoCobro.reiniciar();
+    });
+    document.getElementById("formCobrarMesa").addEventListener("submit", function (ev) {
+        if (submitCobro.disabled) { ev.preventDefault(); return; }
+        submitCobro.disabled = true;  // evita doble cobro por doble clic
+    });
+
+    // ---- Dividir cuenta ----
+    const modalDividir = document.getElementById("modalDividirCuenta");
+    const contLineas = document.getElementById("parcialLineas");
+    const submitParcial = document.getElementById("parcial-submit");
+    const inputN = document.getElementById("dividirN");
+    let totalParcial = 0;
+
+    function actualizarParcial() { submitParcial.disabled = !(totalParcial > 0 && pagoParcial.valido()); }
+    const pagoParcial = crearPago("parcial", () => totalParcial, actualizarParcial);
+
+    function recalcularIgualitario() {
+        const n = Math.max(1, parseInt(inputN.value, 10) || 1);
+        document.getElementById("dividirCadaUno").textContent = "$ " + UI.fmt(UI.getEstado().total_num / n);
+    }
+    function recalcularParcial() {
+        let total = 0, todo = true, algo = false;
+        contLineas.querySelectorAll("input[data-precio]").forEach(inp => {
+            const max = parseInt(inp.dataset.max, 10);
+            let v = parseInt(inp.value, 10);
+            if (isNaN(v) || v < 0) v = 0;
+            if (v > max) v = max;
+            if (String(v) !== inp.value && inp.value !== "") inp.value = v;
+            total += parseFloat(inp.dataset.precio) * v;
+            if (v < max) todo = false;
+            if (v > 0) algo = true;
+        });
+        totalParcial = r2(total);
+        document.getElementById("parcialTotal").textContent = "$ " + UI.fmt(totalParcial);
+        document.getElementById("parcialAviso").textContent = (algo && todo) ? "Con este pago se salda la cuenta y la mesa se cierra." : "";
+        pagoParcial.pintar();
+    }
+    modalDividir.addEventListener("show.bs.modal", function () {
+        const e = UI.getEstado();
+        contLineas.innerHTML = e.items.map(i => `
+            <div class="d-flex align-items-center gap-2 py-2 border-bottom border-secondary-subtle">
+                <small class="text-secondary font-monospace">${UI.esc(i.hora)}</small>
+                <div class="flex-grow-1" style="min-width: 0;">
+                    <div class="small fw-semibold text-white text-truncate">${i.cantidad}x ${UI.esc(i.nombre)}</div>
+                    <small class="text-secondary">$ ${UI.fmt(i.precio_unitario)} c/u</small>
+                </div>
+                <input type="number" class="form-control form-control-sm text-center" style="width: 72px;"
+                       name="cant_${i.id}" value="0" min="0" max="${i.cantidad}" step="1" inputmode="numeric"
+                       data-precio="${i.precio_unitario}" data-max="${i.cantidad}">
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-todo="${i.id}">Todo</button>
+            </div>`).join("");
+        recalcularIgualitario();
+        pagoParcial.reiniciar();
+        recalcularParcial();
+    });
+    contLineas.addEventListener("input", recalcularParcial);
+    contLineas.addEventListener("click", function (ev) {
+        const b = ev.target.closest("[data-todo]");
+        if (!b) return;
+        const inp = contLineas.querySelector('input[name="cant_' + b.dataset.todo + '"]');
+        inp.value = inp.dataset.max;
+        recalcularParcial();
+    });
+    inputN.addEventListener("input", recalcularIgualitario);
+    document.getElementById("formParcial").addEventListener("submit", function (ev) {
+        if (submitParcial.disabled) { ev.preventDefault(); return; }
+        submitParcial.disabled = true;
+    });
+});
+</script>

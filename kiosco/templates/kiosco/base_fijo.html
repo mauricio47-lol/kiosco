@@ -1,0 +1,56 @@
+{% extends "kiosco/base.html" %}
+{% comment %}
+    Misma base de siempre, pero con la barra lateral fija: el scroll de la derecha
+    no la mueve. Usa el bloque extra_head de base.html, así base.html no se toca.
+    Para sumar más cosas al <head> desde una página hija, usar el bloque head_extra.
+{% endcomment %}
+
+{% block extra_head %}
+<style>
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        height: 100vh;
+        min-height: 0;
+        overflow-y: auto;
+        z-index: 100;
+    }
+    main {
+        margin-left: 240px;
+        min-width: 0;
+    }
+</style>
+<template id="navMesasTpl">
+    <a class="nav-link {% if request.resolver_match.url_name == 'mesas' or request.resolver_match.url_name == 'mesa_detalle' %}active{% endif %}" href="{% url 'kiosco:mesas' %}">
+        <i class="bi bi-grid-3x3-gap"></i> Mesas
+        {% if mesas_abiertas_count %}<span class="badge bg-danger rounded-pill ms-auto">{{ mesas_abiertas_count }}</span>{% endif %}
+    </a>
+</template>
+<template id="navReportesTpl">
+    <a class="nav-link {% if request.resolver_match.url_name == 'reportes' %}active{% endif %}" href="{% url 'kiosco:reportes' %}">
+        <i class="bi bi-graph-up-arrow"></i> Reportes
+    </a>
+</template>
+<script>
+    /* Suma "Mesas" al menú lateral (entre Nueva Venta y Productos) sin tocar base.html */
+    document.addEventListener("DOMContentLoaded", function () {
+        var tpl = document.getElementById("navMesasTpl");
+        var nav = document.querySelector(".sidebar nav.nav");
+        if (!tpl || !nav) return;
+        var link = tpl.content.firstElementChild.cloneNode(true);
+        var productos = nav.querySelector('a[href="{% url 'kiosco:stock' %}"]');
+        nav.insertBefore(link, productos);
+    });
+    /* Suma "Reportes" al menú lateral, debajo de Caja / Cierre, sin tocar base.html */
+    document.addEventListener("DOMContentLoaded", function () {
+        var tpl = document.getElementById("navReportesTpl");
+        var nav = document.querySelector(".sidebar nav.nav");
+        if (!tpl || !nav) return;
+        var link = tpl.content.firstElementChild.cloneNode(true);
+        var cierre = nav.querySelector('a[href="{% url 'kiosco:cierre' %}"]');
+        nav.insertBefore(link, cierre ? cierre.nextSibling : null);
+    });
+</script>
+{% block head_extra %}{% endblock %}
+{% endblock %}

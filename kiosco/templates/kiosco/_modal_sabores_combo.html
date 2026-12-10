@@ -1,0 +1,151 @@
+{# Selector rápido y combinable de sabores de un combo. Se usa en Caja y en Mesas. #}
+<div class="modal fade" id="modalElegirSaboresCombo" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle py-2">
+                <h5 class="modal-title fw-bold text-white fs-6" id="saboresTitulo">Elegir sabores</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                    <label class="small text-secondary mb-0" for="saboresCantCombos">Cantidad de combos</label>
+                    <input type="number" id="saboresCantCombos" class="form-control form-control-sm" min="1" step="1" value="1" style="max-width: 90px;">
+                    <small class="text-secondary" id="saboresMaxCombos"></small>
+                </div>
+                <div id="saboresGrupos"></div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle py-2">
+                <button type="button" class="btn btn-outline-light btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-primary btn-sm fw-semibold" id="saboresConfirmar" disabled>Agregar</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+window.SaboresCombo = (function () {
+    var prod = null, nCombos = 1, sel = {}, onOk = null, onCancel = null, confirmado = false, modal = null;
+    var modalEl = document.getElementById('modalElegirSaboresCombo');
+    var gruposEl = document.getElementById('saboresGrupos');
+    var cantEl = document.getElementById('saboresCantCombos');
+    var btnOk = document.getElementById('saboresConfirmar');
+
+    function el(tag, cls, txt) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (txt !== undefined) e.textContent = txt;
+        return e;
+    }
+    function elegibles() { return (prod.items_combo || []).filter(function (g) { return g.opciones.length > 1; }); }
+    function requiere(p) {
+        return !!(p && p.combo && (p.items_combo || []).some(function (g) { return g.opciones.length > 1; }));
+    }
+    function requerido(g) { return g.cantidad * nCombos; }
+    function elegidas(g) {
+        var t = 0, m = sel[g.item] || {};
+        Object.keys(m).forEach(function (k) { t += m[k]; });
+        return t;
+    }
+    function completo() { return elegibles().every(function (g) { return elegidas(g) === requerido(g); }); }
+    function armar() {
+        var res = [];
+        elegibles().forEach(function (g) {
+            g.opciones.forEach(function (o) {
+                var n = (sel[g.item] || {})[o.id] || 0;
+                if (n > 0) res.push({ item: g.item, id: o.id, nombre: o.nombre, cantidad: n });
+            });
+        });
+        return res;
+    }
+    function texto(opciones) {
+        return opciones.map(function (o) { return o.cantidad + 'x ' + o.nombre; }).join(', ');
+    }
+    function confirmar() {
+        if (!completo()) return;
+        var opciones = armar(), n = nCombos, cb = onOk;
+        confirmado = true;
+        modal.hide();
+        if (cb) cb(opciones, n);
+    }
+
+    function render() {
+        gruposEl.textContent = '';
+        elegibles().forEach(function (g) {
+            var req = requerido(g), hecho = elegidas(g);
+            var box = el('div', 'mb-3');
+            var titulo = (g.etiqueta_grupo || 'A elección') + ' · elegí ' + req + ' (' + hecho + '/' + req + ')';
+            box.appendChild(el('div', 'fw-semibold text-white small mb-1', titulo));
+            g.opciones.forEach(function (o) {
+                var actual = (sel[g.item] || {})[o.id] || 0;
+                var sinStock = o.stock_actual <= 0;
+                if (req === 1) {
+                    var b = el('button', 'btn btn-sm w-100 text-start d-flex justify-content-between mb-1 ' + (actual ? 'btn-primary' : 'btn-outline-secondary'));
+                    b.type = 'button';
+                    b.disabled = sinStock;
+                    b.appendChild(el('span', '', o.nombre));
+                    b.appendChild(el('small', sinStock ? 'text-danger' : '', 'Stock ' + o.stock_actual));
+                    b.addEventListener('click', function () {
+                        sel[g.item] = {};
+                        sel[g.item][o.id] = 1;
+                        if (elegibles().length === 1) { confirmar(); } else { render(); }
+                    });
+                    box.appendChild(b);
+                } else {
+                    var fila = el('div', 'd-flex align-items-center gap-2 py-1 border-bottom border-secondary-subtle');
+                    var nom = el('div', 'flex-grow-1 small text-white', o.nombre);
+                    nom.appendChild(el('small', 'ms-2 ' + (sinStock ? 'text-danger' : 'text-secondary'), 'Stock ' + o.stock_actual));
+                    fila.appendChild(nom);
+                    var menos = el('button', 'btn btn-sm btn-outline-secondary px-2 py-0', '−');
+                    menos.type = 'button'; menos.disabled = actual <= 0;
+                    var cuenta = el('span', 'fw-bold text-white px-1', String(actual));
+                    var mas = el('button', 'btn btn-sm btn-outline-secondary px-2 py-0', '+');
+                    mas.type = 'button';
+                    mas.disabled = sinStock || actual >= o.stock_actual || hecho >= req;
+                    menos.addEventListener('click', function () {
+                        sel[g.item][o.id] = Math.max(0, actual - 1);
+                        render();
+                    });
+                    mas.addEventListener('click', function () {
+                        sel[g.item][o.id] = actual + 1;
+                        render();
+                    });
+                    fila.appendChild(menos); fila.appendChild(cuenta); fila.appendChild(mas);
+                    box.appendChild(fila);
+                }
+            });
+            gruposEl.appendChild(box);
+        });
+        btnOk.disabled = !completo();
+    }
+
+    function reiniciar() {
+        sel = {};
+        elegibles().forEach(function (g) { sel[g.item] = {}; });
+        render();
+    }
+
+    function abrir(p, n, ok, cancel) {
+        prod = p; onOk = ok; onCancel = cancel; confirmado = false;
+        nCombos = Math.max(1, Math.min(parseInt(n, 10) || 1, Math.max(p.stock, 1)));
+        cantEl.value = nCombos;
+        document.getElementById('saboresTitulo').textContent = p.nombre + ' · elegir sabores';
+        document.getElementById('saboresMaxCombos').textContent = '(máx. ' + p.stock + ')';
+        reiniciar();
+        modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+    }
+
+    cantEl.addEventListener('input', function () {
+        var v = parseInt(cantEl.value, 10);
+        nCombos = (isNaN(v) || v < 1) ? 1 : Math.min(v, Math.max(prod.stock, 1));
+        reiniciar();
+    });
+    cantEl.addEventListener('blur', function () { cantEl.value = nCombos; });
+    btnOk.addEventListener('click', confirmar);
+    modalEl.addEventListener('keydown', function (e) { e.stopPropagation(); });
+    modalEl.addEventListener('hidden.bs.modal', function () {
+        if (!confirmado && onCancel) onCancel();
+    });
+
+    return { requiere: requiere, abrir: abrir, texto: texto };
+})();
+</script>
