@@ -1,0 +1,303 @@
+{% extends "kiosco/base_fijo.html" %}
+
+{% block head_extra %}
+<style>
+    .acceso-card {
+        background-color: #1e2631;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 1.1rem;
+        text-decoration: none;
+        display: block;
+        height: 100%;
+        transition: all 0.14s ease;
+    }
+    .acceso-card:hover {
+        border-color: #3b82f6;
+        background-color: #243040;
+        transform: translateY(-2px);
+    }
+    .icono-acceso {
+        width: 38px;
+        height: 38px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        margin-bottom: 0.75rem;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- Bloque 1: Cabecera operativa del día (estilo NetGestión) -->
+<div class="panel-oscuro p-4 mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        <div>
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <h1 class="h3 fw-bold text-white mb-0">Inicio</h1>
+                {% if total_alertas_stock > 0 %}
+                    <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle">
+                        Estado general: Atención
+                    </span>
+                {% else %}
+                    <span class="badge bg-success bg-opacity-25 text-success border border-success-subtle">
+                        Estado general: Al día
+                    </span>
+                {% endif %}
+            </div>
+            <p class="text-secondary small mb-2">Operación y controles del negocio hoy</p>
+
+            <p class="text-light mb-2">
+                Cobraste <strong class="text-white">$ {{ total_vendido }}</strong> en el día.
+                Realizaste <strong class="text-white">{{ cantidad_cobradas }}</strong> ventas
+                (efectivo: <span class="text-success fw-semibold">$ {{ total_efectivo }}</span> ·
+                digital: <span class="text-info fw-semibold">$ {{ total_digital }}</span>),
+                con una ganancia estimada de <strong class="text-warning">$ {{ ganancia_estimada|floatformat:2 }}</strong>.
+            </p>
+
+            <span class="badge bg-dark border border-secondary-subtle text-secondary font-monospace">
+                <i class="bi bi-calendar3 me-1"></i> {{ hoy|date:"d/m/Y" }}
+            </span>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'kiosco:caja' %}" class="btn btn-primary fw-semibold px-3">
+                <i class="bi bi-plus-lg me-1"></i> Nueva venta
+            </a>
+            <a href="{% url 'kiosco:cierre' %}" class="btn btn-outline-light">
+                <i class="bi bi-calculator me-1"></i> Ver caja
+            </a>
+            <a href="{% url 'kiosco:ventas' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-receipt me-1"></i> Ver ventas
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Bloque 2: Pendientes (Lo que requiere decisión o acción) -->
+<div class="panel-oscuro p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+            <h2 class="h5 fw-bold text-white mb-0">Pendientes</h2>
+            <small class="text-secondary">Lo que requiere una decisión o una acción</small>
+        </div>
+        {% if total_alertas_stock > 0 %}
+            <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle">
+                {{ total_alertas_stock }} alerta{{ total_alertas_stock|pluralize }}
+            </span>
+        {% endif %}
+    </div>
+
+    <div class="row g-3">
+        <!-- Tarjeta izquierda: Alertas de stock -->
+        <div class="col-lg-6">
+            <div class="p-3 rounded h-100 d-flex flex-column justify-content-between"
+                 style="background-color: #1e2631; border: 1px solid #334155;">
+                <div>
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-exclamation-triangle-fill {% if total_alertas_stock > 0 %}text-warning{% else %}text-success{% endif %} fs-5"></i>
+                            <span class="fw-bold text-white">Productos con stock bajo</span>
+                            {% if sin_stock_count > 0 %}
+                                <span class="badge bg-danger">Urgente ({{ sin_stock_count }} sin stock)</span>
+                            {% elif total_alertas_stock > 0 %}
+                                <span class="badge bg-warning text-dark">Atención</span>
+                            {% endif %}
+                        </div>
+                        <a href="{% url 'kiosco:stock' %}?alerta=1" class="btn btn-sm btn-outline-light">
+                            Ver stock <i class="bi bi-box-arrow-up-right ms-1"></i>
+                        </a>
+                    </div>
+
+                    {% if productos_alerta_preview %}
+                        <p class="text-secondary small mb-2">
+                            Hay <strong>{{ total_alertas_stock }}</strong> producto{{ total_alertas_stock|pluralize }} en mínimo o sin unidades disponibles:
+                        </p>
+                        <div class="d-flex flex-wrap gap-1">
+                            {% for p in productos_alerta_preview %}
+                                <span class="badge {% if p.stock_actual == 0 %}bg-danger bg-opacity-25 text-danger border border-danger-subtle{% else %}bg-warning bg-opacity-25 text-warning border border-warning-subtle{% endif %}">
+                                    {{ p.nombre }} ({{ p.stock_actual }} u.)
+                                </span>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="text-secondary small mb-0">
+                            Todos los productos activos tienen stock por encima del mínimo configurado.
+                        </p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Tarjeta derecha: Estado de Caja del día -->
+        <div class="col-lg-6">
+            <div class="p-3 rounded h-100 d-flex flex-column justify-content-between"
+                 style="background-color: #1e2631; border: 1px solid #334155;">
+                <div>
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-safe2-fill {% if cierre_hoy %}text-success{% else %}text-info{% endif %} fs-5"></i>
+                            <span class="fw-bold text-white">Arqueo y cierre de hoy</span>
+                            {% if cierre_hoy %}
+                                <span class="badge bg-success bg-opacity-25 text-success">Cerrada</span>
+                            {% else %}
+                                <span class="badge bg-info bg-opacity-25 text-info">Abierta</span>
+                            {% endif %}
+                        </div>
+                        <a href="{% url 'kiosco:cierre' %}" class="btn btn-sm btn-outline-light">
+                            Ir a cierre <i class="bi bi-box-arrow-up-right ms-1"></i>
+                        </a>
+                    </div>
+
+                    {% if cierre_hoy %}
+                        <p class="text-secondary small mb-0">
+                            Último cierre registrado a las <strong>{{ cierre_hoy.fecha_hora_registro|date:"H:i" }}</strong>
+                            con efectivo real de <strong class="text-white">$ {{ cierre_hoy.efectivo_real }}</strong>
+                            (diferencia: <strong>$ {{ cierre_hoy.diferencia }}</strong>).
+                        </p>
+                    {% else %}
+                        <p class="text-secondary small mb-0">
+                            Todavía no registraste el cierre de hoy. Efectivo esperado actual en cajón:
+                            <strong class="text-info">$ {{ efectivo_esperado }}</strong>.
+                        </p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Bloque 3: Accesos rápidos -->
+<div class="panel-oscuro p-4 mb-4">
+    <div class="mb-3">
+        <h2 class="h5 fw-bold text-white mb-0">Accesos rápidos</h2>
+        <small class="text-secondary">Tareas de uso diario</small>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-6 col-lg-3">
+            <a href="{% url 'kiosco:caja' %}" class="acceso-card">
+                <div class="icono-acceso bg-primary bg-opacity-25 text-primary">
+                    <i class="bi bi-cart3"></i>
+                </div>
+                <div class="fw-bold text-white">Nueva Venta</div>
+                <small class="text-secondary">Escanear y cobrar en mostrador</small>
+            </a>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <a href="{% url 'kiosco:stock' %}" class="acceso-card">
+                <div class="icono-acceso bg-success bg-opacity-25 text-success">
+                    <i class="bi bi-box-seam"></i>
+                </div>
+                <div class="fw-bold text-white">Productos</div>
+                <small class="text-secondary">Buscar, editar precios y reponer stock</small>
+            </a>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <a href="{% url 'kiosco:ventas' %}" class="acceso-card">
+                <div class="icono-acceso bg-info bg-opacity-25 text-info">
+                    <i class="bi bi-receipt"></i>
+                </div>
+                <div class="fw-bold text-white">Ventas</div>
+                <small class="text-secondary">Consultar tickets y anulaciones</small>
+            </a>
+        </div>
+
+        <div class="col-6 col-lg-3">
+            <a href="{% url 'kiosco:cierre' %}" class="acceso-card">
+                <div class="icono-acceso bg-warning bg-opacity-25 text-warning">
+                    <i class="bi bi-calculator"></i>
+                </div>
+                <div class="fw-bold text-white">Caja / Cierre</div>
+                <small class="text-secondary">Gastos, cambio y arqueo del turno</small>
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Bloque 4: Movimiento del día (Más vendidos y Últimas ventas) -->
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="panel-oscuro p-4 h-100">
+            <h3 class="h6 fw-bold text-white mb-3">
+                <i class="bi bi-trophy text-warning me-2"></i>Más vendidos hoy
+            </h3>
+            <div class="table-responsive">
+                <table class="table table-sm table-kiosco align-middle mb-0">
+                    <thead class="text-secondary small">
+                        <tr>
+                            <th>Producto</th>
+                            <th class="text-center">Unidades</th>
+                            <th class="text-end">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in top_productos_hoy %}
+                        <tr>
+                            <td class="text-white small fw-medium">{{ item.producto__nombre }}</td>
+                            <td class="text-center">
+                                <span class="badge bg-primary bg-opacity-25 text-primary">{{ item.unidades }} u.</span>
+                            </td>
+                            <td class="text-end text-white small fw-bold">$ {{ item.recaudado }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="3" class="text-center text-secondary py-4 small">
+                                Todavía no se registraron ventas hoy.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="panel-oscuro p-4 h-100">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h3 class="h6 fw-bold text-white mb-0">
+                    <i class="bi bi-clock-history text-info me-2"></i>Últimas ventas de hoy
+                </h3>
+                <a href="{% url 'kiosco:ventas' %}" class="small text-decoration-none">Ver todas</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm table-kiosco align-middle mb-0">
+                    <thead class="text-secondary small">
+                        <tr>
+                            <th>Comprobante</th>
+                            <th>Hora</th>
+                            <th>Pago</th>
+                            <th class="text-end">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for v in ultimas_ventas_hoy %}
+                        <tr class="{% if v.estado == 'ANULADA' %}opacity-50{% endif %}">
+                            <td class="font-monospace text-white small">
+                                #{{ v.id|stringformat:"s"|slice:":8"|upper }}
+                            </td>
+                            <td class="text-secondary small">{{ v.fecha_hora|date:"H:i" }}</td>
+                            <td class="text-light small">{{ v.get_metodo_pago_display }}</td>
+                            <td class="text-end fw-bold small {% if v.estado == 'ANULADA' %}text-decoration-line-through text-secondary{% else %}text-white{% endif %}">
+                                $ {{ v.total }}
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="4" class="text-center text-secondary py-4 small">
+                                Sin movimientos en el día de hoy.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

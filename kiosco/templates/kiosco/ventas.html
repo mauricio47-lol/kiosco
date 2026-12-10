@@ -1,0 +1,558 @@
+{% extends "kiosco/base_fijo.html" %}
+
+{% block head_extra %}
+<style>
+    .chip-periodo.active {
+        background-color: rgba(59, 130, 246, 0.2);
+        border-color: #3b82f6;
+        color: #60a5fa;
+    }
+    .campo-fecha { position: relative; }
+    .campo-fecha .selector-nativo {
+        position: absolute; left: 0; bottom: 0;
+        width: 1px; height: 1px; opacity: 0; pointer-events: none;
+    }
+    #contenedorTabla { transition: opacity 0.12s ease; }
+    #contenedorTabla.cargando { opacity: 0.55; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+    <div>
+        <h1 class="h3 fw-bold text-white mb-1">Ventas</h1>
+        <p class="text-secondary small mb-0">Historial de ventas, detalle, edición y anulaciones</p>
+    </div>
+    <a href="{% url 'kiosco:caja' %}" class="btn btn-primary fw-semibold px-3 py-2">
+        <i class="bi bi-plus-lg me-1"></i> Nueva venta
+    </a>
+</div>
+
+<!-- Filtros: se aplican apenas se toca cada control -->
+<div class="panel-oscuro p-3 mb-3" id="panelFiltros" data-desde="{{ desde }}" data-hasta="{{ hasta }}">
+    <div class="row g-3 align-items-end">
+        <div class="col-12 col-xl-4">
+            <label class="form-label small text-secondary mb-1">Buscar</label>
+            <div class="input-group">
+                <span class="input-group-text border-end-0 text-secondary"><i class="bi bi-search"></i></span>
+                <input type="text" id="fBuscar" value="{{ query }}" autocomplete="off"
+                       class="form-control border-start-0 ps-0" placeholder="Buscar por producto vendido...">
+            </div>
+        </div>
+
+        <div class="col-12 col-xl-4">
+            <label class="form-label small text-secondary mb-1">Período rápido</label>
+            <div class="btn-group w-100" role="group">
+                <button type="button" class="btn btn-outline-secondary chip-periodo" data-periodo="hoy">Hoy</button>
+                <button type="button" class="btn btn-outline-secondary chip-periodo" data-periodo="semana">Esta semana</button>
+                <button type="button" class="btn btn-outline-secondary chip-periodo" data-periodo="mes">Este mes</button>
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label small text-secondary mb-1">Desde</label>
+            <div class="campo-fecha">
+                <div class="input-group">
+                    <input type="text" id="fDesde" class="form-control" placeholder="dd/mm/aaaa" maxlength="10" inputmode="numeric" autocomplete="off">
+                    <button type="button" class="btn btn-outline-secondary btn-calendario" data-target="fDesde" title="Elegir fecha"><i class="bi bi-calendar3"></i></button>
+                </div>
+                <input type="date" id="fDesdeNativo" class="selector-nativo" tabindex="-1" aria-hidden="true">
+            </div>
+        </div>
+
+        <div class="col-6 col-md-3 col-xl-2">
+            <label class="form-label small text-secondary mb-1">Hasta</label>
+            <div class="campo-fecha">
+                <div class="input-group">
+                    <input type="text" id="fHasta" class="form-control" placeholder="dd/mm/aaaa" maxlength="10" inputmode="numeric" autocomplete="off">
+                    <button type="button" class="btn btn-outline-secondary btn-calendario" data-target="fHasta" title="Elegir fecha"><i class="bi bi-calendar3"></i></button>
+                </div>
+                <input type="date" id="fHastaNativo" class="selector-nativo" tabindex="-1" aria-hidden="true">
+            </div>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-4">
+            <label class="form-label small text-secondary mb-1">Forma de pago</label>
+            <select id="fMetodo" class="form-select">
+                <option value="">Todas las formas de pago</option>
+                {% for codigo, etiqueta in metodos_pago %}
+                    <option value="{{ codigo }}" {% if metodo == codigo %}selected{% endif %}>{{ etiqueta }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-4">
+            <label class="form-label small text-secondary mb-1">Turno</label>
+            <select id="fTurno" class="form-select">
+                <option value="">Todos los turnos</option>
+                <option value="abierto" {% if turno_filtro == 'abierto' %}selected{% endif %}>{% if ref_abierto %}Turno abierto ({{ ref_abierto }}){% else %}Turno abierto actual{% endif %}</option>
+                <option value="ultimo" {% if turno_filtro == 'ultimo' %}selected{% endif %}>{% if ref_ultimo %}Último turno cerrado ({{ ref_ultimo }}){% else %}Último turno cerrado{% endif %}</option>
+            </select>
+        </div>
+
+        <div class="col-auto">
+            <input type="checkbox" class="btn-check" id="fAnuladas" autocomplete="off" {% if mostrar_anuladas %}checked{% endif %}>
+            <label class="btn btn-outline-danger" for="fAnuladas"><i class="bi bi-eye me-1"></i> Mostrar anuladas</label>
+        </div>
+
+        <div class="col-auto">
+            <button type="button" id="btnLimpiar" class="btn btn-outline-secondary d-none">
+                <i class="bi bi-x-lg me-1"></i> Limpiar filtros
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Tabla (se reemplaza sola al filtrar) -->
+<div class="panel-oscuro p-0 overflow-hidden" id="contenedorTabla">
+    {% include "kiosco/_ventas_tabla.html" %}
+</div>
+
+<!-- Modal Detalle -->
+<div class="modal fade" id="modalDetalleVenta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <div>
+                    <h5 class="modal-title fw-bold text-white mb-0">Detalle de la venta</h5>
+                    <small class="text-secondary" id="det_subtitulo"></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <table class="table table-sm table-kiosco align-middle mb-3">
+                    <thead class="text-secondary small">
+                        <tr>
+                            <th>Producto</th>
+                            <th class="text-center">Cant.</th>
+                            <th class="text-end">Unit.</th>
+                            <th class="text-end">Subtotal</th>
+                        </tr>
+                    </thead>
+                    <tbody id="det_tabla_items"></tbody>
+                </table>
+                <div class="d-flex justify-content-between align-items-center pt-2 border-top border-secondary-subtle">
+                    <span class="text-secondary fw-semibold">TOTAL</span>
+                    <span class="h4 fw-bold text-white mb-0" id="det_total"></span>
+                </div>
+                <div id="det_bloque_turno" class="d-none mt-3 pt-3 border-top border-secondary-subtle">
+                    <form method="post" id="formAsignarTurno" action="">
+                        {% csrf_token %}
+                        <input type="hidden" name="next" class="js-next">
+                        <input type="hidden" name="solo_turno" value="1">
+                        <label class="form-label small text-light" for="det_turno">Esta venta no tiene turno. Turno asignado</label>
+                        <div class="input-group">
+                            <select name="turno" id="det_turno" class="form-select">
+                                <option value="">Elegí un turno...</option>
+                                {% for t in turnos_asignables %}
+                                    <option value="{{ t.id }}">{{ t.etiqueta }}</option>
+                                {% endfor %}
+                            </select>
+                            <button type="submit" class="btn btn-primary fw-semibold">Asignar</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle py-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Editar venta -->
+<div class="modal fade" id="modalEditarVenta" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <form method="post" id="formEditarVenta" action="">
+                {% csrf_token %}
+                <input type="hidden" name="next" class="js-next">
+                <div class="modal-header border-bottom border-secondary-subtle">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0">Editar venta</h5>
+                        <small class="text-secondary">Cambiá la forma de pago o las cantidades. El stock se ajusta solo.</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="mb-3" style="max-width: 420px;">
+                        <label class="form-label small text-light" for="edit_turno">Turno asignado</label>
+                        <select name="turno" id="edit_turno" class="form-select">
+                            <option value="">Sin turno</option>
+                            {% for t in turnos_asignables %}
+                                <option value="{{ t.id }}">{{ t.etiqueta }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3" style="max-width: 280px;">
+                        <label class="form-label small text-light">Forma de pago</label>
+                        <select name="metodo_pago" id="edit_metodo" class="form-select">
+                            {% for codigo, etiqueta in metodos_pago %}
+                                <option value="{{ codigo }}">{{ etiqueta }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div id="edit_bloque_mixto" class="row g-2 mb-3 d-none" style="max-width: 460px;">
+                        <div class="col-6">
+                            <label class="form-label small text-light">Efectivo ($)</label>
+                            <input type="number" name="monto_efectivo" id="edit_monto_efectivo" class="form-control form-control-sm" min="0" step="0.01" inputmode="decimal">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small text-light">Transferencia ($)</label>
+                            <input type="number" name="monto_transferencia" id="edit_monto_transferencia" class="form-control form-control-sm" min="0" step="0.01" inputmode="decimal">
+                        </div>
+                        <div class="col-12 small" id="edit_mixto_aviso"></div>
+                    </div>
+                    <table class="table table-sm table-kiosco align-middle mb-2">
+                        <thead class="text-secondary small">
+                            <tr>
+                                <th>Producto</th>
+                                <th class="text-end">Unit.</th>
+                                <th class="text-center" style="width: 110px;">Cantidad</th>
+                                <th class="text-end">Subtotal</th>
+                            </tr>
+                        </thead>
+                        <tbody id="edit_tabla_items"></tbody>
+                    </table>
+                    <div class="small text-secondary mb-3">Poné cantidad 0 para sacar un producto de la venta. Para cancelarla entera usá Anular.</div>
+                    <div class="d-flex justify-content-between align-items-center pt-2 border-top border-secondary-subtle">
+                        <span class="text-secondary fw-semibold">NUEVO TOTAL</span>
+                        <span class="h4 fw-bold text-white mb-0" id="edit_total"></span>
+                    </div>
+                </div>
+                <div class="modal-footer border-top border-secondary-subtle">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">Guardar cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    var cont = document.getElementById('contenedorTabla');
+    var panel = document.getElementById('panelFiltros');
+    var fBuscar = document.getElementById('fBuscar');
+    var fDesde = document.getElementById('fDesde');
+    var fHasta = document.getElementById('fHasta');
+    var fMetodo = document.getElementById('fMetodo');
+    var fTurno = document.getElementById('fTurno');
+    var fAnuladas = document.getElementById('fAnuladas');
+    var btnLimpiar = document.getElementById('btnLimpiar');
+    var chips = Array.prototype.slice.call(document.querySelectorAll('.chip-periodo'));
+    var controlador = null;
+    var timer = null;
+
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function dateAIso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+    function isoATexto(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+        return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+    }
+    // dd/mm/yyyy -> yyyy-mm-dd (vacio si no es una fecha real)
+    function textoAIso(t) {
+        var m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((t || '').trim());
+        if (!m) return '';
+        var d = +m[1], mo = +m[2], y = +m[3];
+        var f = new Date(y, mo - 1, d);
+        if (f.getFullYear() !== y || f.getMonth() !== mo - 1 || f.getDate() !== d) return '';
+        return y + '-' + m[2] + '-' + m[1];
+    }
+    function esc(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    // ---- Fechas dd/mm/aaaa con mascara automatica ----
+    function aplicarMascara(input) {
+        var s = input.value.replace(/\D/g, '').slice(0, 8);
+        var out = s;
+        if (s.length > 4) out = s.slice(0, 2) + '/' + s.slice(2, 4) + '/' + s.slice(4);
+        else if (s.length > 2) out = s.slice(0, 2) + '/' + s.slice(2);
+        input.value = out;
+    }
+    [fDesde, fHasta].forEach(function (inp) {
+        inp.addEventListener('input', function () {
+            aplicarMascara(inp);
+            var valida = inp.value === '' || textoAIso(inp.value) !== '';
+            inp.classList.toggle('is-invalid', !valida && inp.value.length === 10);
+            if (valida) cargar();
+        });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.btn-calendario'), function (btn) {
+        btn.addEventListener('click', function () {
+            var texto = document.getElementById(btn.dataset.target);
+            var nativo = document.getElementById(btn.dataset.target + 'Nativo');
+            nativo.value = textoAIso(texto.value) || '';
+            if (nativo.showPicker) { try { nativo.showPicker(); return; } catch (e) {} }
+            nativo.click();
+        });
+    });
+    [['fDesdeNativo', fDesde], ['fHastaNativo', fHasta]].forEach(function (par) {
+        document.getElementById(par[0]).addEventListener('change', function () {
+            par[1].value = isoATexto(this.value);
+            par[1].classList.remove('is-invalid');
+            cargar();
+        });
+    });
+
+    // ---- Periodo rapido ----
+    function rango(p) {
+        var h = new Date(); h.setHours(0, 0, 0, 0);
+        if (p === 'hoy') return [h, h];
+        if (p === 'semana') {
+            var ini = new Date(h); ini.setDate(h.getDate() - ((h.getDay() + 6) % 7));
+            var fin = new Date(ini); fin.setDate(ini.getDate() + 6);
+            return [ini, fin];
+        }
+        return [new Date(h.getFullYear(), h.getMonth(), 1), new Date(h.getFullYear(), h.getMonth() + 1, 0)];
+    }
+    chips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+            if (chip.classList.contains('active')) {
+                fDesde.value = ''; fHasta.value = '';
+            } else {
+                var r = rango(chip.dataset.periodo);
+                fDesde.value = isoATexto(dateAIso(r[0]));
+                fHasta.value = isoATexto(dateAIso(r[1]));
+            }
+            fDesde.classList.remove('is-invalid'); fHasta.classList.remove('is-invalid');
+            cargar();
+        });
+    });
+
+    // ---- Carga de la tabla ----
+    function parametros() {
+        var p = new URLSearchParams();
+        if (fBuscar.value.trim()) p.set('q', fBuscar.value.trim());
+        if (fMetodo.value) p.set('metodo', fMetodo.value);
+        if (fTurno.value) p.set('turno', fTurno.value);
+        var d = textoAIso(fDesde.value), h = textoAIso(fHasta.value);
+        if (fTurno.value) { d = ''; h = ''; }  // con turno elegido no se usan las fechas
+        if (d) p.set('desde', d);
+        if (h) p.set('hasta', h);
+        if (fAnuladas.checked) p.set('anuladas', '1');
+        return p;
+    }
+    function actualizarEstado() {
+        var d = textoAIso(fDesde.value), h = textoAIso(fHasta.value);
+        chips.forEach(function (chip) {
+            var r = rango(chip.dataset.periodo);
+            chip.classList.toggle('active', d === dateAIso(r[0]) && h === dateAIso(r[1]));
+        });
+        var conTurno = !!fTurno.value;
+        fDesde.disabled = conTurno; fHasta.disabled = conTurno;
+        chips.forEach(function (chip) { chip.disabled = conTurno; });
+        Array.prototype.forEach.call(document.querySelectorAll('.btn-calendario'), function (b) { b.disabled = conTurno; });
+        var hay = fBuscar.value.trim() || fMetodo.value || fTurno.value || d || h || fAnuladas.checked;
+        btnLimpiar.classList.toggle('d-none', !hay);
+    }
+    function cargar() {
+        clearTimeout(timer);
+        actualizarEstado();
+        if (controlador) controlador.abort();
+        controlador = new AbortController();
+        var qs = parametros().toString();
+        cont.classList.add('cargando');
+        fetch(location.pathname + '?' + (qs ? qs + '&' : '') + 'parcial=1', {
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            signal: controlador.signal
+        }).then(function (r) {
+            if (!r.ok) throw new Error(r.status);
+            return r.text();
+        }).then(function (html) {
+            cont.innerHTML = html;
+            cont.classList.remove('cargando');
+            history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
+        }).catch(function (err) {
+            if (err.name !== 'AbortError') cont.classList.remove('cargando');
+        });
+    }
+
+    // Buscador: filtra mientras se escribe (sin Enter)
+    fBuscar.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(cargar, 150);
+    });
+    fMetodo.addEventListener('change', cargar);
+    fTurno.addEventListener('change', function () {
+        if (fTurno.value) {  // turno elegido: se limpian las fechas
+            fDesde.value = ''; fHasta.value = '';
+            fDesde.classList.remove('is-invalid'); fHasta.classList.remove('is-invalid');
+        }
+        cargar();
+    });
+    fAnuladas.addEventListener('change', cargar);
+    btnLimpiar.addEventListener('click', function () {
+        fBuscar.value = ''; fMetodo.value = ''; fTurno.value = '';
+        fDesde.value = ''; fHasta.value = '';
+        fDesde.classList.remove('is-invalid'); fHasta.classList.remove('is-invalid');
+        fAnuladas.checked = false;
+        cargar();
+    });
+
+    // Estado inicial (viene del servidor en formato yyyy-mm-dd)
+    fDesde.value = isoATexto(panel.dataset.desde);
+    fHasta.value = isoATexto(panel.dataset.hasta);
+    actualizarEstado();
+
+    // Los formularios de anular/editar vuelven con los mismos filtros
+    document.addEventListener('submit', function (e) {
+        var campos = e.target.querySelectorAll ? e.target.querySelectorAll('.js-next') : [];
+        Array.prototype.forEach.call(campos, function (c) { c.value = location.pathname + location.search; });
+    }, true);
+
+    // ---- Modal Detalle ----
+    document.getElementById('modalDetalleVenta').addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        document.getElementById('det_subtitulo').textContent =
+            btn.dataset.fecha + ' · ' + btn.dataset.metodo + ' (' + btn.dataset.estado + ')';
+        document.getElementById('det_total').textContent = '$ ' + btn.dataset.total;
+        var bloqueTurno = document.getElementById('det_bloque_turno');
+        var sinTurno = btn.dataset.sinTurno === '1' && !!btn.dataset.editUrl;
+        bloqueTurno.classList.toggle('d-none', !sinTurno);
+        if (sinTurno) {
+            document.getElementById('formAsignarTurno').action = btn.dataset.editUrl;
+            document.getElementById('det_turno').value = '';
+        }
+        var items = JSON.parse(btn.dataset.items || '[]');
+        var tbody = document.getElementById('det_tabla_items');
+        if (!items.length) {
+            tbody.innerHTML = '<tr><td colspan="4" class="text-center text-secondary py-3">Sin ítems registrados</td></tr>';
+            return;
+        }
+        tbody.innerHTML = items.map(function (it) {
+            return '<tr><td class="text-white small">' + esc(it.nombre) + '</td>' +
+                '<td class="text-center text-light small">' + it.cantidad + '</td>' +
+                '<td class="text-end text-secondary small">$ ' + it.precio_unitario.toFixed(2) + '</td>' +
+                '<td class="text-end fw-bold text-white small">$ ' + it.subtotal.toFixed(2) + '</td></tr>';
+        }).join('');
+    });
+
+    // ---- Modal Editar ----
+    var editBody = document.getElementById('edit_tabla_items');
+    var editTotal = document.getElementById('edit_total');
+    function recalcularEdicion() {
+        var total = 0;
+        Array.prototype.forEach.call(editBody.querySelectorAll('tr'), function (tr) {
+            var inp = tr.querySelector('input');
+            var precio = parseFloat(inp.dataset.precio) || 0;
+            var max = parseInt(inp.max, 10);
+            var cant = parseInt(inp.value, 10);
+            if (isNaN(cant) || cant < 0) cant = 0;
+            if (!isNaN(max) && cant > max) cant = max;
+            var sub = precio * cant;
+            tr.querySelector('.sub').textContent = '$ ' + sub.toFixed(2);
+            total += sub;
+        });
+        editTotal.textContent = '$ ' + total.toFixed(2);
+    }
+    editBody.addEventListener('input', recalcularEdicion);
+    document.getElementById('modalEditarVenta').addEventListener('show.bs.modal', function (event) {
+        var btn = event.relatedTarget;
+        document.getElementById('formEditarVenta').action = btn.dataset.editUrl;
+        document.getElementById('edit_metodo').value = btn.dataset.metodoCodigo;
+        var selTurno = document.getElementById('edit_turno');
+        var turnoId = btn.dataset.turnoId || '';
+        if (turnoId && !selTurno.querySelector('option[value="' + turnoId + '"]')) {
+            var opTurno = document.createElement('option');
+            opTurno.value = turnoId;
+            opTurno.textContent = btn.dataset.turnoLabel || 'Turno asignado';
+            selTurno.appendChild(opTurno);
+        }
+        selTurno.value = turnoId;
+        var items = JSON.parse(btn.dataset.items || '[]');
+        editBody.innerHTML = items.map(function (it) {
+            return '<tr><td class="text-white small">' + esc(it.nombre) + '</td>' +
+                '<td class="text-end text-secondary small">$ ' + it.precio_unitario.toFixed(2) + '</td>' +
+                '<td><input type="number" name="cant_' + esc(it.id) + '" value="' + it.cantidad + '" min="0" max="' + it.maximo + '"' +
+                ' data-precio="' + it.precio_unitario + '" class="form-control form-control-sm text-center"></td>' +
+                '<td class="text-end fw-bold text-white small sub"></td></tr>';
+        }).join('');
+        recalcularEdicion();
+    });
+})();
+</script>
+<script>
+// ---- Buscar: Enter filtra de inmediato (sin esperar el debounce) ----
+(function () {
+    var fBuscar = document.getElementById('fBuscar');
+    if (!fBuscar) return;
+    fBuscar.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            fBuscar.dispatchEvent(new Event('input'));
+        }
+    });
+})();
+</script>
+<script>
+// ---- Pago mixto en la edicion de ventas ----
+(function () {
+    var sel = document.getElementById('edit_metodo');
+    var bloque = document.getElementById('edit_bloque_mixto');
+    var inpEf = document.getElementById('edit_monto_efectivo');
+    var inpTr = document.getElementById('edit_monto_transferencia');
+    var aviso = document.getElementById('edit_mixto_aviso');
+    var totalEl = document.getElementById('edit_total');
+    var tabla = document.getElementById('edit_tabla_items');
+    var form = document.getElementById('formEditarVenta');
+    var btnGuardar = form.querySelector('button[type=submit]');
+
+    function r2(n) { return Math.round(n * 100) / 100; }
+    function val(i) { var v = parseFloat(String(i.value).replace(',', '.')); return isNaN(v) ? 0 : v; }
+    function esMixto() { return sel.value === 'MIXTO'; }
+    function totalActual() {
+        var m = /([0-9]+(?:\.[0-9]+)?)/.exec(totalEl.textContent || '');
+        return m ? r2(parseFloat(m[1])) : 0;
+    }
+    function validar() {
+        if (!esMixto()) { aviso.textContent = ''; btnGuardar.disabled = false; return true; }
+        var ef = val(inpEf), tr = val(inpTr), t = totalActual(), msg = '';
+        if (!(ef > 0 && tr > 0)) msg = 'Efectivo y transferencia deben ser mayores a 0.';
+        else if (Math.abs(r2(ef + tr) - t) > 0.01) msg = 'Efectivo + transferencia no coincide con el total ($ ' + t.toFixed(2) + ').';
+        aviso.textContent = msg || 'Los importes coinciden con el total.';
+        aviso.className = 'col-12 small ' + (msg ? 'text-warning' : 'text-success');
+        btnGuardar.disabled = !!msg;
+        return !msg;
+    }
+    function mostrar() {
+        bloque.classList.toggle('d-none', !esMixto());
+        validar();
+    }
+
+    sel.addEventListener('change', function () {
+        if (esMixto() && !(val(inpEf) > 0 && val(inpTr) > 0)) {
+            inpEf.value = ''; inpTr.value = '';
+            setTimeout(function () { inpEf.focus(); }, 50);
+        }
+        mostrar();
+    });
+    inpEf.addEventListener('input', function () {
+        inpTr.value = inpEf.value === '' ? '' : r2(totalActual() - val(inpEf)).toFixed(2);
+        validar();
+    });
+    inpTr.addEventListener('input', function () {
+        inpEf.value = inpTr.value === '' ? '' : r2(totalActual() - val(inpTr)).toFixed(2);
+        validar();
+    });
+    // Al cambiar cantidades (corre despues de recalcularEdicion): se mantiene el efectivo y se ajusta la transferencia
+    tabla.addEventListener('input', function () {
+        if (esMixto() && inpEf.value !== '') inpTr.value = r2(totalActual() - val(inpEf)).toFixed(2);
+        validar();
+    });
+    document.getElementById('modalEditarVenta').addEventListener('show.bs.modal', function (ev) {
+        var b = ev.relatedTarget;
+        var mixta = b && b.dataset.metodoCodigo === 'MIXTO';
+        inpEf.value = mixta ? (b.dataset.montoEfectivo || '') : '';
+        inpTr.value = mixta ? (b.dataset.montoTransferencia || '') : '';
+        mostrar();
+    });
+    form.addEventListener('submit', function (e) { if (!validar()) e.preventDefault(); });
+})();
+</script>
+{% endblock %}

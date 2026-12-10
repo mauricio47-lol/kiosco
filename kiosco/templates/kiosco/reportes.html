@@ -1,0 +1,192 @@
+{% extends "kiosco/base_fijo.html" %}
+
+{% block title %}Reportes · Gestor Kiosco{% endblock %}
+
+{% block head_extra %}
+<style>
+    .kpi-label { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; }
+    .kpi-valor { font-size: 1.65rem; font-weight: 700; line-height: 1.2; color: #f8fafc; }
+    .kpi-sub { font-size: 0.78rem; color: #94a3b8; }
+    .kpi-reposicion { border-left: 4px solid #f59e0b; }
+    .kpi-ganancia { border-left: 4px solid #22c55e; }
+    .kpi-total { border-left: 4px solid #3b82f6; }
+    .kpi-ticket { border-left: 4px solid #a78bfa; }
+    .barra-fondo { background-color: #1e2631; border-radius: 6px; height: 8px; overflow: hidden; min-width: 90px; }
+    .barra-relleno { background-color: #3b82f6; height: 100%; }
+    .barra-pico { background-color: #f59e0b; }
+    .fila-pico { background-color: rgba(245, 158, 11, 0.08); }
+    .fila-total td { font-weight: 700; border-top: 2px solid #475569; color: #f8fafc; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <h4 class="mb-0 text-white"><i class="bi bi-graph-up-arrow me-2"></i>Reportes</h4>
+
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="btn-group" role="group" aria-label="Períodos rápidos">
+            <a href="?periodo=hoy" class="btn btn-sm {% if periodo_activo == 'hoy' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Hoy</a>
+            <a href="?periodo=semana" class="btn btn-sm {% if periodo_activo == 'semana' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Esta semana</a>
+            <a href="?periodo=mes" class="btn btn-sm {% if periodo_activo == 'mes' %}btn-primary{% else %}btn-outline-secondary{% endif %}">Este mes</a>
+        </div>
+
+        <form method="get" class="d-flex flex-wrap align-items-center gap-2 mb-0">
+            <label class="small text-secondary" for="rep-desde">Desde</label>
+            <input type="date" id="rep-desde" name="desde" value="{{ desde }}" class="form-control form-control-sm" style="width: 150px;">
+            <label class="small text-secondary" for="rep-hasta">Hasta</label>
+            <input type="date" id="rep-hasta" name="hasta" value="{{ hasta }}" class="form-control form-control-sm" style="width: 150px;">
+            <button type="submit" class="btn btn-sm {% if periodo_activo == 'personalizado' %}btn-primary{% else %}btn-outline-primary{% endif %}">Filtrar</button>
+        </form>
+    </div>
+</div>
+
+<!-- KPIs -->
+<div class="row g-3 mb-4">
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="panel-oscuro kpi-total p-3 h-100">
+            <div class="kpi-label">Total Vendido</div>
+            <div class="kpi-valor">$ {{ total_vendido|floatformat:"2g" }}</div>
+            <div class="kpi-sub">{{ cantidad_ventas }} venta{{ cantidad_ventas|pluralize }} cobrada{{ cantidad_ventas|pluralize }}</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="panel-oscuro kpi-reposicion p-3 h-100">
+            <div class="kpi-label">Costo de Reposición</div>
+            <div class="kpi-valor text-warning">$ {{ costo_reposicion|floatformat:"2g" }}</div>
+            <div class="kpi-sub">Plata a separar para reponer mercadería</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="panel-oscuro kpi-ganancia p-3 h-100">
+            <div class="kpi-label">Ganancia Bruta</div>
+            <div class="kpi-valor text-success">$ {{ ganancia_bruta|floatformat:"2g" }}</div>
+            <div class="kpi-sub">Margen {{ margen_pct|floatformat:1 }} %</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-6 col-xl-3">
+        <div class="panel-oscuro kpi-ticket p-3 h-100">
+            <div class="kpi-label">Ticket Promedio</div>
+            <div class="kpi-valor">$ {{ ticket_promedio|floatformat:"2g" }}</div>
+            <div class="kpi-sub">Por venta cobrada</div>
+        </div>
+    </div>
+</div>
+
+<!-- Reposición y ganancia por categoría -->
+<div class="panel-oscuro p-3 mb-4">
+    <h6 class="text-white mb-3"><i class="bi bi-tags me-2"></i>Reposición y Ganancia por Categoría</h6>
+    <div class="table-responsive">
+        <table class="table table-kiosco table-hover align-middle mb-0">
+            <thead>
+                <tr class="text-secondary small text-uppercase">
+                    <th>Categoría</th>
+                    <th class="text-end">Unidades</th>
+                    <th class="text-end">Vendido</th>
+                    <th class="text-end">Costo reposición</th>
+                    <th class="text-end">Ganancia</th>
+                    <th class="text-end">Margen</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in categorias %}
+                <tr>
+                    <td>{{ c.nombre }}</td>
+                    <td class="text-end">{{ c.unidades }}</td>
+                    <td class="text-end">$ {{ c.vendido|floatformat:"2g" }}</td>
+                    <td class="text-end text-warning">$ {{ c.costo|floatformat:"2g" }}</td>
+                    <td class="text-end text-success">$ {{ c.ganancia|floatformat:"2g" }}</td>
+                    <td class="text-end">{{ c.margen_pct|floatformat:1 }} %</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="text-center text-secondary py-4">No hay ventas cobradas en el período elegido.</td></tr>
+                {% endfor %}
+            </tbody>
+            {% if categorias %}
+            <tfoot>
+                <tr class="fila-total">
+                    <td>TOTAL</td>
+                    <td class="text-end">{{ totales_cat.unidades }}</td>
+                    <td class="text-end">$ {{ totales_cat.vendido|floatformat:"2g" }}</td>
+                    <td class="text-end text-warning">$ {{ totales_cat.costo|floatformat:"2g" }}</td>
+                    <td class="text-end text-success">$ {{ totales_cat.ganancia|floatformat:"2g" }}</td>
+                    <td class="text-end">{{ totales_cat.margen_pct|floatformat:1 }} %</td>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+
+<!-- Top 15 productos + franjas horarias -->
+<div class="row g-3">
+    <div class="col-12 col-xl-6">
+        <div class="panel-oscuro p-3 h-100">
+            <h6 class="text-white mb-3"><i class="bi bi-trophy me-2"></i>Top 15 Productos más vendidos</h6>
+            <div class="table-responsive">
+                <table class="table table-kiosco table-hover table-sm align-middle mb-0">
+                    <thead>
+                        <tr class="text-secondary small text-uppercase">
+                            <th>#</th>
+                            <th>Producto</th>
+                            <th class="text-end">Unid.</th>
+                            <th class="text-end">Vendido</th>
+                            <th class="text-end">Ganancia</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in top_productos %}
+                        <tr>
+                            <td class="text-secondary">{{ forloop.counter }}</td>
+                            <td>
+                                {{ p.nombre }}
+                                <div class="small text-secondary">{{ p.categoria }}</div>
+                            </td>
+                            <td class="text-end fw-semibold">{{ p.unidades }}</td>
+                            <td class="text-end">$ {{ p.vendido|floatformat:"2g" }}</td>
+                            <td class="text-end text-success">$ {{ p.ganancia|floatformat:"2g" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-center text-secondary py-4">Sin datos para el período.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 col-xl-6">
+        <div class="panel-oscuro p-3 h-100">
+            <h6 class="text-white mb-3"><i class="bi bi-clock-history me-2"></i>Ventas por Franja Horaria</h6>
+            <div class="table-responsive">
+                <table class="table table-kiosco table-sm align-middle mb-0">
+                    <thead>
+                        <tr class="text-secondary small text-uppercase">
+                            <th>Hora</th>
+                            <th class="text-end">Tickets</th>
+                            <th class="text-end">Monto</th>
+                            <th style="width: 35%;"></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for f in franjas %}
+                        <tr class="{% if f.es_pico %}fila-pico{% endif %}{% if not f.tickets %} text-secondary{% endif %}">
+                            <td>{{ f.etiqueta }}</td>
+                            <td class="text-end">{{ f.tickets }}</td>
+                            <td class="text-end">$ {{ f.monto|floatformat:"2g" }}</td>
+                            <td>
+                                <div class="d-flex align-items-center gap-2">
+                                    <div class="barra-fondo flex-grow-1">
+                                        <div class="barra-relleno{% if f.es_pico %} barra-pico{% endif %}" style="width: {{ f.pct_barra }}%;"></div>
+                                    </div>
+                                    {% if f.es_pico %}<span class="badge bg-warning text-dark">Hora pico</span>{% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

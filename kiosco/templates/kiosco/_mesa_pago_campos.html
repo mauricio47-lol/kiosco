@@ -1,0 +1,27 @@
+{% comment %}
+    Formas de pago de las mesas (Efectivo / Transferencia / Mixto).
+    Parámetro: prefijo (ids únicos por modal). La lógica está en _mesa_cobro.html.
+{% endcomment %}
+<input type="hidden" name="metodo_pago" id="{{ prefijo }}-metodo" value="">
+<div class="row g-2">
+    <div class="col-4">
+        <button type="button" class="btn-pago w-100" data-pago="{{ prefijo }}" data-metodo="EFECTIVO"><i class="bi bi-cash-coin me-1"></i> Efectivo</button>
+    </div>
+    <div class="col-4">
+        <button type="button" class="btn-pago w-100" data-pago="{{ prefijo }}" data-metodo="TRANSFERENCIA"><i class="bi bi-bank me-1"></i> Transf.</button>
+    </div>
+    <div class="col-4">
+        <button type="button" class="btn-pago w-100" data-pago="{{ prefijo }}" data-metodo="MIXTO"><i class="bi bi-cash-stack me-1"></i> Mixto</button>
+    </div>
+</div>
+<div id="{{ prefijo }}-mixto" class="row g-2 align-items-end mt-2 d-none">
+    <div class="col-6">
+        <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;" for="{{ prefijo }}-ef">Efectivo ($)</label>
+        <input type="number" id="{{ prefijo }}-ef" name="monto_efectivo" class="form-control form-control-sm" placeholder="0" min="0" step="0.01" inputmode="decimal">
+    </div>
+    <div class="col-6">
+        <label class="form-label text-secondary mb-0" style="font-size: 0.72rem;" for="{{ prefijo }}-tr">Transferencia ($)</label>
+        <input type="number" id="{{ prefijo }}-tr" name="monto_transferencia" class="form-control form-control-sm" placeholder="0" min="0" step="0.01" inputmode="decimal">
+    </div>
+    <div class="col-12 small" id="{{ prefijo }}-aviso" style="min-height: 1.2rem;"></div>
+</div>

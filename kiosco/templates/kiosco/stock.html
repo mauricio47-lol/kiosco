@@ -1,0 +1,1674 @@
+{% extends "kiosco/base_fijo.html" %}
+
+{% block content %}
+<!-- Encabezado de sección -->
+<div class="d-flex justify-content-between align-items-start mb-4">
+    <div>
+        <h1 class="h3 fw-bold text-white mb-1">Productos</h1>
+        <p class="text-secondary small mb-0">Alta rápida y control diario de precios y stock</p>
+    </div>
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-primary fw-semibold px-3"
+                data-bs-toggle="modal" data-bs-target="#modalNuevoProducto">
+            <i class="bi bi-plus-lg me-1"></i> + Nuevo producto
+        </button>
+        <a href="{% url 'kiosco:crear_combo' %}" class="btn btn-info fw-semibold px-3">
+            <i class="bi bi-boxes me-1"></i> + Nuevo combo
+        </a>
+        <a href="{% url 'kiosco:reponer_stock' %}" class="btn btn-success fw-semibold px-3">
+            <i class="bi bi-truck me-1"></i> Reponer stock
+        </a>
+        <div class="dropdown">
+            <button type="button" class="btn btn-outline-secondary dropdown-toggle"
+                    data-bs-toggle="dropdown" aria-expanded="false">
+                ⋮ Más acciones
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark">
+                <li>
+                    <button type="button" class="dropdown-item"
+                            data-bs-toggle="modal" data-bs-target="#modalCategoria">
+                        <i class="bi bi-tag me-2"></i>+ Nueva categoría
+                    </button>
+                </li>
+                <li>
+                    <button type="button" class="dropdown-item"
+                            data-bs-toggle="modal" data-bs-target="#modalGestionCategorias">
+                        <i class="bi bi-tags me-2"></i>Categorías
+                    </button>
+                </li>
+                <li>
+                    <a class="dropdown-item" href="{% url 'kiosco:exportar_excel_stock' %}">
+                        <i class="bi bi-download me-2"></i>Exportar productos (Excel)
+                    </a>
+                </li>
+                <li>
+                    <button type="button" class="dropdown-item"
+                            data-bs-toggle="modal" data-bs-target="#modalImportarExcel">
+                        <i class="bi bi-upload me-2"></i>Importar productos (Excel)
+                    </button>
+                </li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<!-- Tarjetas resumen (se actualizan en vivo al ajustar stock) -->
+<div class="row g-3 mb-3">
+    <div class="col-12 col-md-4">
+        <div class="panel-oscuro p-3">
+            <div class="small text-secondary">Total de productos</div>
+            <div class="h3 fw-bold text-white mb-0" id="resTotal">{{ resumen.total }}</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="panel-oscuro p-3">
+            <div class="small text-secondary">Stock bajo</div>
+            <div class="h3 fw-bold text-warning mb-0" id="resBajo">{{ resumen.bajo }}</div>
+        </div>
+    </div>
+    <div class="col-12 col-md-4">
+        <div class="panel-oscuro p-3">
+            <div class="small text-secondary">Sin stock</div>
+            <div class="h3 fw-bold text-danger mb-0" id="resSin">{{ resumen.sin_stock }}</div>
+        </div>
+    </div>
+</div>
+
+<!-- Filtros en vivo: se aplican al escribir o al tocar cada control -->
+<div class="panel-oscuro p-3 mb-3">
+    <div class="row g-2 align-items-center">
+        <div class="col-12 col-lg-4">
+            <div class="input-group">
+                <span class="input-group-text border-end-0 text-secondary">
+                    <i class="bi bi-search"></i>
+                </span>
+                <input type="text" id="filtroBusqueda" value="{{ query }}" autocomplete="off"
+                       class="form-control border-start-0 ps-0"
+                       placeholder="Buscar por nombre, código de barras o categoría...">
+                <button type="button" id="btnBorrarBusqueda" class="btn btn-outline-secondary d-none"
+                        tabindex="-1" title="Borrar búsqueda (Esc)">×</button>
+            </div>
+        </div>
+        <div class="col-12 col-md-6 col-lg-3">
+            <select id="filtroCategoria" class="form-select">
+                <option value="">Todas las categorías</option>
+                {% for c in categorias %}
+                    <option value="{{ c.id }}" {% if categoria_sel == c.id|stringformat:'s' %}selected{% endif %}>{{ c.nombre }}</option>
+                {% endfor %}
+                <option value="__sin" {% if categoria_sel == '__sin' %}selected{% endif %}>Sin categoría</option>
+            </select>
+        </div>
+        <div class="col-12 col-md-6 col-lg-2">
+            <select id="filtroTipo" class="form-select" title="Tipo">
+                <option value="">Todos</option>
+                <option value="simples" {% if tipo_sel == 'simples' %}selected{% endif %}>Solo productos</option>
+                <option value="combos" {% if tipo_sel == 'combos' %}selected{% endif %}>Solo combos</option>
+            </select>
+        </div>
+        <div class="col-auto">
+            <input type="checkbox" class="btn-check" id="filtroBajo" autocomplete="off" {% if solo_alerta %}checked{% endif %}>
+            <label class="btn btn-outline-warning" for="filtroBajo">
+                <i class="bi bi-exclamation-triangle me-1"></i> Stock bajo
+            </label>
+        </div>
+        <div class="col-auto">
+            <input type="checkbox" class="btn-check" id="filtroSinStock" autocomplete="off" {% if request.GET.sin_stock == '1' %}checked{% endif %}>
+            <label class="btn btn-outline-danger" for="filtroSinStock">
+                <i class="bi bi-x-circle me-1"></i> Sin stock
+            </label>
+        </div>
+        <div class="col-auto">
+            <button type="button" id="btnLimpiarProductos" class="btn btn-outline-secondary d-none">
+                <i class="bi bi-x-lg me-1"></i> Limpiar filtros
+            </button>
+        </div>
+        <div class="col text-end small text-secondary" id="contadorProductos"></div>
+    </div>
+</div>
+
+<!-- Tabla principal -->
+<div class="panel-oscuro p-0 overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover table-kiosco align-middle mb-0" id="tablaProductos">
+            <thead class="text-secondary small border-bottom border-secondary-subtle">
+                <tr>
+                    <th class="ps-3 pe-0 py-3" style="width: 2.5rem;">
+                        <input type="checkbox" id="chkMaestro" class="form-check-input"
+                               title="Marcar / desmarcar todos los filtrados" aria-label="Marcar o desmarcar todos los filtrados">
+                    </th>
+                    <th class="ps-3 py-3">Nombre</th>
+                    <th>Código de Barras</th>
+                    <th>Precio costo</th>
+                    <th>Precio público</th>
+                    <th>Stock</th>
+                    <th class="text-end pe-3">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in productos %}
+                <tr class="fila-producto" data-id="{{ p.id }}"
+                    data-nombre="{{ p.nombre }}"
+                    data-codigo="{{ p.codigo_barras|default:'' }}"
+                    data-categoria-nombre="{{ p.categoria.nombre|default:'' }}"
+                    data-categoria-id="{{ p.categoria.id|default:'' }}"
+                    data-detalle="{{ p.detalle_combo }}"
+                    data-combo="{% if p.es_combo %}1{% else %}0{% endif %}"
+                    data-bajo="{% if p.es_bajo %}1{% else %}0{% endif %}"
+                    data-sin-stock="{% if p.es_sin %}1{% else %}0{% endif %}"
+                    data-precio-venta="{{ p.precio_venta|stringformat:'.2f' }}"
+                    data-precio-costo="{{ p.precio_costo|stringformat:'.2f' }}">
+                    <td class="ps-3 pe-0" style="width: 2.5rem;">
+                        <input type="checkbox" class="form-check-input chk-fila" aria-label="Seleccionar {{ p.nombre }}">
+                    </td>
+                    <td class="ps-3 py-3">
+                        <div class="fw-semibold text-white">{{ p.nombre }}{% if p.es_combo %} <span class="badge bg-info bg-opacity-25 text-info border border-info-subtle ms-1" style="font-size: 0.65rem;">COMBO</span>{% endif %}</div>
+                        <small class="text-secondary">{{ p.categoria.nombre|default:"Sin categoría" }}</small>
+                        {% if p.es_combo %}
+                            <div class="small text-light">{{ p.detalle_combo|default:"Sin componentes" }}</div>
+                            {% if p.fecha_vencimiento_combo %}
+                                {% if p.combo_vencido %}
+                                    <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Vencido {{ p.fecha_vencimiento_combo|date:"d/m/y" }}</span>
+                                {% else %}
+                                    <span class="badge bg-info bg-opacity-25 text-info border border-info-subtle" style="font-size: 0.68rem;">Vence {{ p.fecha_vencimiento_combo|date:"d/m/y" }}</span>
+                                {% endif %}
+                            {% endif %}
+                        {% endif %}
+                    </td>
+                    <td class="font-monospace text-light small">{{ p.codigo_barras|default:"—" }}</td>
+                    <td class="text-secondary">$ {{ p.precio_costo }}</td>
+                    <td class="fw-bold text-white">$ {{ p.precio_venta }}</td>
+                    <td class="celda-stock">
+                        {% if p.es_combo %}
+                        {# El stock de un combo depende de sus componentes: solo lectura #}
+                        <span class="stock-num {% if p.es_sin %}fw-bold text-white{% else %}fw-semibold text-light{% endif %}" title="Unidades que se pueden armar con el stock actual de los componentes">{{ p.stock_vis }} u.</span>
+                        <div class="stock-badge">
+                            {% if p.combo_vencido %}
+                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Vencido</span>
+                            {% elif p.es_sin %}
+                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Sin stock</span>
+                            {% elif p.es_bajo %}
+                                <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle" style="font-size: 0.68rem;">Stock bajo</span>
+                            {% endif %}
+                        </div>
+                        {% else %}
+                        <button type="button" class="btn btn-link p-0 text-decoration-none text-start btn-ajuste"
+                                data-bs-toggle="modal" data-bs-target="#modalAjusteDirecto"
+                                data-url="{% url 'kiosco:ajustar_stock' p.id %}"
+                                data-nombre="{{ p.nombre }}" data-stock="{{ p.stock_actual }}"
+                                title="Ajustar stock">
+                            <span class="stock-num {% if p.stock_actual == 0 %}fw-bold text-white{% elif p.stock_actual <= p.stock_minimo %}fw-bold text-warning{% else %}fw-semibold text-light{% endif %}">{{ p.stock_actual }} u.</span>
+                            <i class="bi bi-pencil-square small text-secondary ms-1"></i>
+                        </button>
+                        <div class="stock-badge">
+                            {% if p.stock_actual == 0 %}
+                                <span class="badge bg-danger bg-opacity-25 text-danger border border-danger-subtle" style="font-size: 0.68rem;">Sin stock</span>
+                            {% elif p.stock_actual <= p.stock_minimo %}
+                                <span class="badge bg-warning bg-opacity-25 text-warning border border-warning-subtle" style="font-size: 0.68rem;">Stock bajo</span>
+                            {% endif %}
+                        </div>
+                        {% endif %}
+                    </td>
+                    <td class="text-end pe-3">
+                        <div class="d-inline-flex align-items-center gap-1">
+                            {% if not p.es_combo %}
+                            <form method="post" action="{% url 'kiosco:ajustar_stock' p.id %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="restar">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary px-2"
+                                        title="Descontar 1" {% if p.stock_actual == 0 %}disabled{% endif %}>−</button>
+                            </form>
+                            <form method="post" action="{% url 'kiosco:ajustar_stock' p.id %}">
+                                {% csrf_token %}
+                                <input type="hidden" name="accion" value="sumar">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary px-2"
+                                        title="Sumar 1">+</button>
+                            </form>
+                            {% endif %}
+
+                            {% if p.es_combo %}
+                            <a href="{% url 'kiosco:editar_combo' p.id %}" class="btn btn-sm btn-outline-light ms-1 btn-editar-combo">
+                                <i class="bi bi-pencil"></i> Editar
+                            </a>
+                            {% else %}
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-light ms-1"
+                                    data-bs-toggle="modal"
+                                    data-bs-target="#modalEditarProducto"
+                                    data-url="{% url 'kiosco:editar_producto' p.id %}"
+                                    data-nombre="{{ p.nombre }}"
+                                    data-codigo="{{ p.codigo_barras|default:'' }}"
+                                    data-costo="{{ p.precio_costo|stringformat:'.2f' }}"
+                                    data-venta="{{ p.precio_venta|stringformat:'.2f' }}"
+                                    data-categoria="{{ p.categoria.id|default:'' }}"
+                                    data-stock="{{ p.stock_actual }}"
+                                    data-minimo="{{ p.stock_minimo }}">
+                                <i class="bi bi-pencil"></i> Editar
+                            </button>
+                            {% endif %}
+
+                            <a href="{% url 'kiosco:caja' %}{% if p.codigo_barras %}?codigo={{ p.codigo_barras }}{% else %}?id={{ p.id }}{% endif %}"
+                               class="btn btn-sm btn-primary">Vender</a>
+
+                            <form method="post" action="{% url 'kiosco:bajar_producto' p.id %}"
+                                  onsubmit="return confirm('¿Dar de baja {{ p.nombre|escapejs }}? Se ocultará del catálogo sin borrar sus ventas.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-sm btn-outline-danger px-2"
+                                        title="Dar de baja">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="7" class="text-center text-secondary py-5">
+                        {% if query %}
+                            No hay coincidencias para "<strong>{{ query }}</strong>".
+                        {% else %}
+                            Todavía no cargaste productos. Hacé clic en <strong>+ Nuevo producto</strong> para empezar.
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                <tr id="filaSinResultados" class="d-none">
+                    <td colspan="7" class="text-center text-secondary py-5">No hay productos con los filtros actuales.</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Modal Nuevo Producto -->
+<div class="modal fade" id="modalNuevoProducto" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <form method="post">
+                {% csrf_token %}
+                <div class="modal-header border-bottom border-secondary-subtle">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0">Nuevo producto</h5>
+                        <small class="text-secondary">Completá los datos del artículo para el catálogo</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    {% if form.errors %}
+                        <div class="alert alert-danger py-2 small">
+                            {% for field in form %}
+                                {% for error in field.errors %}
+                                    <div><strong>{{ field.label }}:</strong> {{ error }}</div>
+                                {% endfor %}
+                            {% endfor %}
+                            {% for error in form.non_field_errors %}
+                                <div>{{ error }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Nombre del producto <span class="text-warning">*</span></label>
+                            {{ form.nombre }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Código de barras <span class="text-secondary">(opcional)</span></label>
+                            {{ form.codigo_barras }}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Costo</label>
+                            {{ form.precio_costo }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Ganancia sobre costo (%)</label>
+                            <input type="number" id="input_ganancia" class="form-control" step="0.1" placeholder="Ej: 35">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Precio de venta <span class="text-warning">*</span></label>
+                            {{ form.precio_venta }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Categoría</label>
+                            {{ form.categoria }}
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock inicial</label>
+                            {{ form.stock_actual }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock mínimo (alerta)</label>
+                            {{ form.stock_minimo }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top border-secondary-subtle">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">Guardar producto</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Nueva Categoría -->
+<div class="modal fade" id="modalCategoria" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <form method="post" action="{% url 'kiosco:crear_categoria' %}">
+                {% csrf_token %}
+                <div class="modal-header border-bottom border-secondary-subtle py-2">
+                    <h6 class="modal-title fw-bold text-white">Nueva categoría</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="text" name="nombre_categoria" class="form-control"
+                           placeholder="Ej: Bebidas, Golosinas..." required>
+                </div>
+                <div class="modal-footer border-top border-secondary-subtle py-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-100">Guardar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Importar productos (Excel) -->
+<div class="modal fade" id="modalImportarExcel" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <form method="post" action="{% url 'kiosco:importar_excel_stock' %}" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="modal-header border-bottom border-secondary-subtle">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0">Importar productos (Excel)</h5>
+                        <small class="text-secondary">Restaura o actualiza productos desde un archivo exportado por el sistema</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="file" name="archivo" accept=".xlsx" class="form-control" required>
+                    <div class="form-text mt-2">
+                        Solo se admite .xlsx con la pestaña «Productos» y los encabezados originales.
+                        Si el producto ya existe (por código o nombre) se actualizan precios y stock.
+                    </div>
+                </div>
+                <div class="modal-footer border-top border-secondary-subtle">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">Importar</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Editar Producto -->
+<div class="modal fade" id="modalEditarProducto" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <form method="post" id="formEditarProducto" action="">
+                {% csrf_token %}
+                <div class="modal-header border-bottom border-secondary-subtle">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white mb-0">Editar producto</h5>
+                        <small class="text-secondary">Modificá precios, categoría o stock del artículo</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Nombre del producto <span class="text-warning">*</span></label>
+                            <input type="text" name="nombre" id="edit_nombre" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Código de barras <span class="text-secondary">(opcional)</span></label>
+                            <input type="text" name="codigo_barras" id="edit_codigo" class="form-control" placeholder="Sin código">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Costo</label>
+                            <input type="number" name="precio_costo" id="edit_costo" class="form-control" step="0.01" min="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Ganancia sobre costo (%)</label>
+                            <input type="number" id="edit_ganancia" class="form-control" step="0.1" placeholder="Ej: 35">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Precio de venta <span class="text-warning">*</span></label>
+                            <input type="number" name="precio_venta" id="edit_venta" class="form-control" step="0.01" min="0" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Categoría</label>
+                            <select name="categoria" id="edit_categoria" class="form-select">
+                                <option value="">Sin categoría (General)</option>
+                                {% for cat in form.fields.categoria.queryset %}
+                                    <option value="{{ cat.id }}">{{ cat.nombre }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock actual</label>
+                            <input type="number" name="stock_actual" id="edit_stock" class="form-control" min="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small text-light">Stock mínimo (alerta)</label>
+                            <input type="number" name="stock_minimo" id="edit_minimo" class="form-control" min="0">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="modal-footer border-top border-secondary-subtle">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-semibold px-4">Guardar cambios</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Ajuste directo de stock -->
+<div class="modal fade" id="modalAjusteDirecto" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle py-2">
+                <div>
+                    <h6 class="modal-title fw-bold text-white mb-0">Ajustar stock</h6>
+                    <small class='text-secondary' id='ajusteNombre'></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class='small text-secondary mb-2'>Stock actual: <strong class='text-white' id='ajusteStock'>0</strong> u.</div>
+                <div class='btn-group w-100 mb-3' role='group'>
+                    <input type='radio' class='btn-check' name='modoAjuste' id='modoFijar' value='fijar' checked autocomplete='off'>
+                    <label class='btn btn-outline-primary btn-sm' for='modoFijar'>Fijar stock real</label>
+                    <input type='radio' class='btn-check' name='modoAjuste' id='modoDelta' value='delta' autocomplete='off'>
+                    <label class='btn btn-outline-primary btn-sm' for='modoDelta'>Sumar / restar</label>
+                </div>
+                <label class='form-label small text-light' id='ajusteEtiqueta'>Stock real contado</label>
+                <input type='text' inputmode='numeric' id='ajusteValor' class='form-control mb-2' autocomplete='off' placeholder='Ej: 4'>
+                <div class='small mb-3' id='ajustePreview' style='min-height: 1.2rem;'></div>
+                <label class='form-label small text-light'>Motivo <span class='text-secondary'>(opcional)</span></label>
+                <input type='text' id='ajusteMotivo' class='form-control' list='motivosAjuste' maxlength='100' autocomplete='off' placeholder='Ej: Recuento físico'>
+                <datalist id='motivosAjuste'>
+                    <option value='Recuento físico'></option>
+                    <option value='Vencido / rotura'></option>
+                    <option value='Consumo propio'></option>
+                    <option value='Error de carga'></option>
+                </datalist>
+                <div class='text-danger small mt-2 d-none' id='ajusteError'></div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle py-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" id="ajusteGuardar" class="btn btn-primary btn-sm fw-semibold px-3">Guardar ajuste</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Espacio para que la barra flotante no tape las últimas filas -->
+<div id="espacioBarra" style="display: none; height: 5rem;"></div>
+
+<!-- Barra flotante de selección masiva -->
+<div id="barraMasiva" class="position-fixed shadow-lg rounded-3 px-3 py-2 align-items-center gap-2 flex-wrap justify-content-center"
+     style="display: none; bottom: 1rem; left: 50%; transform: translateX(-50%); z-index: 1040; background-color: #1f2937; border: 1px solid #475569; max-width: calc(100vw - 2rem);">
+    <span class="fw-semibold text-white me-1" id="barraContador">0 seleccionados</span>
+    <button type="button" class="btn btn-sm btn-outline-light" id="btnMasivoCategoria">
+        <i class="bi bi-tag me-1"></i>Asignar categoría
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-light" id="btnMasivoActivo">
+        <i class="bi bi-toggle-on me-1"></i>Activar / Desactivar
+    </button>
+    <button type="button" class="btn btn-sm btn-primary" id="btnMasivoPrecio">
+        <i class="bi bi-percent me-1"></i>Ajustar precio
+    </button>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="btnMasivoLimpiar" title="Quitar la selección">
+        <i class="bi bi-x-lg"></i>
+    </button>
+</div>
+
+<!-- Modal Gestión de Categorías -->
+<div class="modal fade" id="modalGestionCategorias" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <div>
+                    <h5 class="modal-title fw-bold text-white mb-0">Categorías</h5>
+                    <small class="text-secondary">Renombrá, eliminá o asigná productos. Al eliminar una categoría sus productos quedan sin categoría.</small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="catError" class="alert alert-danger py-2 small d-none"></div>
+                <div class="row g-3">
+                    <div class="col-12 col-lg-5">
+                        <div class="small text-secondary mb-2">Elegí una categoría para ver sus productos</div>
+                        <div id="catLista" class="list-group"></div>
+                    </div>
+                    <div class="col-12 col-lg-7">
+                        <div id="catPanelVacio" class="text-secondary small p-3">Seleccioná una categoría de la lista.</div>
+                        <div id="catPanel" class="d-none">
+                            <div class="d-flex justify-content-between align-items-baseline mb-2">
+                                <h6 class="fw-bold text-white mb-0" id="catPanelTitulo"></h6>
+                                <small class="text-secondary" id="catPanelCuenta"></small>
+                            </div>
+                            <div id="catProductos" class="list-group mb-3" style="max-height: 14rem; overflow-y: auto;"></div>
+                            <label class="form-label small text-light" for="catBuscar">Asignar productos a esta categoría</label>
+                            <input type="text" id="catBuscar" class="form-control mb-2" autocomplete="off"
+                                   placeholder="Buscar producto activo por nombre, código o categoría...">
+                            <div id="catResultados" class="list-group"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Acción masiva (categoría / activar-desactivar / ajuste de precio) -->
+<div class="modal fade" id="modalMasivo" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <div>
+                    <h5 class="modal-title fw-bold text-white mb-0" id="masivoTitulo"></h5>
+                    <small class="text-secondary" id="masivoSubtitulo"></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="masivoSecCategoria" class="d-none">
+                    <label class="form-label small text-light" for="masivoCategoria">Categoría a asignar</label>
+                    <select id="masivoCategoria" class="form-select">
+                        <option value="__elegir" selected disabled>Elegí una categoría...</option>
+                        <option value="">Sin categoría</option>
+                        {% for c in categorias %}
+                            <option value="{{ c.id }}">{{ c.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div id="masivoSecActivo" class="d-none">
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="masivoActivo" id="masivoActivar" value="1" autocomplete="off">
+                        <label class="btn btn-outline-success" for="masivoActivar">Activar</label>
+                        <input type="radio" class="btn-check" name="masivoActivo" id="masivoDesactivar" value="0" autocomplete="off">
+                        <label class="btn btn-outline-danger" for="masivoDesactivar">Desactivar</label>
+                    </div>
+                    <div class="form-text mt-2">Los productos desactivados dejan de verse en esta lista y en la caja; no se borran ni se pierden sus ventas.</div>
+                </div>
+
+                <div id="masivoSecPrecio" class="d-none">
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label small text-light" for="masivoPct">Porcentaje (%)</label>
+                            <input type="number" id="masivoPct" class="form-control" step="0.01" placeholder="Ej: 5, 10 o -5" autocomplete="off">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small text-light" for="masivoAlcance">Alcance</label>
+                            <select id="masivoAlcance" class="form-select">
+                                <option value="venta">Solo precio de venta</option>
+                                <option value="costo_venta">Costo y precio de venta</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small text-light" for="masivoRedondeo">Redondeo</label>
+                            <select id="masivoRedondeo" class="form-select">
+                                <option value="0">Sin redondeo</option>
+                                <option value="10">Múltiplo de $ 10</option>
+                                <option value="50">Múltiplo de $ 50</option>
+                                <option value="100">Múltiplo de $ 100</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small text-light" for="masivoDireccion">Dirección</label>
+                            <select id="masivoDireccion" class="form-select">
+                                <option value="cercano">Al más cercano</option>
+                                <option value="arriba">Hacia arriba</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-text">El redondeo se aplica al precio de venta; el costo solo se ajusta por el porcentaje.</div>
+                    <hr class="border-secondary-subtle">
+                    <label class="form-label small text-light" for="masivoPreviewProducto">Vista previa con</label>
+                    <select id="masivoPreviewProducto" class="form-select form-select-sm"></select>
+                    <div id="masivoPreview" class="small mt-2"></div>
+                </div>
+
+                <div id="masivoError" class="text-danger small mt-3 d-none"></div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" id="masivoAplicar" class="btn btn-primary fw-semibold px-4">Aplicar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id='toastStock' class='d-none' style='z-index: 2000;'></div>
+{% endblock %}
+
+{% block extra_js %}
+{% include "kiosco/_buscador_js.html" %}
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        // --- 1. Lógica para el Modal de Nuevo Producto ---
+        const modalNuevo = document.getElementById("modalNuevoProducto");
+        const inputNombre = document.getElementById("id_nombre");
+        const inputCosto = document.getElementById("id_precio_costo");
+        const inputGanancia = document.getElementById("input_ganancia");
+        const inputVenta = document.getElementById("id_precio_venta");
+
+        modalNuevo.addEventListener("shown.bs.modal", function () {
+            inputNombre.focus();
+        });
+
+        {% if form.errors %}
+            new bootstrap.Modal(modalNuevo).show();
+        {% endif %}
+
+        function actualizarNuevoDesdeGanancia() {
+            const costo = parseFloat(inputCosto.value) || 0;
+            const ganancia = parseFloat(inputGanancia.value);
+            if (costo > 0 && !isNaN(ganancia)) {
+                inputVenta.value = (costo * (1 + ganancia / 100)).toFixed(2);
+            }
+        }
+
+        function actualizarNuevoDesdeVenta() {
+            const costo = parseFloat(inputCosto.value) || 0;
+            const venta = parseFloat(inputVenta.value) || 0;
+            if (costo > 0 && venta > 0) {
+                inputGanancia.value = (((venta - costo) / costo) * 100).toFixed(1);
+            }
+        }
+
+        inputCosto.addEventListener("input", actualizarNuevoDesdeGanancia);
+        inputGanancia.addEventListener("input", actualizarNuevoDesdeGanancia);
+        inputVenta.addEventListener("input", actualizarNuevoDesdeVenta);
+
+        // --- 2. Lógica para el Modal de Edición ---
+        const modalEditar = document.getElementById("modalEditarProducto");
+        const formEditar = document.getElementById("formEditarProducto");
+        const editCosto = document.getElementById("edit_costo");
+        const editGanancia = document.getElementById("edit_ganancia");
+        const editVenta = document.getElementById("edit_venta");
+
+        modalEditar.addEventListener("show.bs.modal", function (event) {
+            const btn = event.relatedTarget;
+            // Al guardar vuelve al listado con la misma busqueda y filtros (el filtrado es en vivo, lo arma el JS de abajo)
+            var volver = window.urlListadoActual ? window.urlListadoActual() : (location.pathname + location.search);
+            formEditar.action = btn.dataset.url + '?next=' + encodeURIComponent(volver);
+            document.getElementById("edit_nombre").value = btn.dataset.nombre;
+            document.getElementById("edit_codigo").value = btn.dataset.codigo;
+            editCosto.value = btn.dataset.costo;
+            editVenta.value = btn.dataset.venta;
+            document.getElementById("edit_categoria").value = btn.dataset.categoria;
+            document.getElementById("edit_stock").value = btn.dataset.stock;
+            document.getElementById("edit_minimo").value = btn.dataset.minimo;
+
+            const c = parseFloat(btn.dataset.costo) || 0;
+            const v = parseFloat(btn.dataset.venta) || 0;
+            editGanancia.value = (c > 0 && v > 0) ? (((v - c) / c) * 100).toFixed(1) : "";
+        });
+
+        function actualizarEditarDesdeGanancia() {
+            const c = parseFloat(editCosto.value) || 0;
+            const g = parseFloat(editGanancia.value);
+            if (c > 0 && !isNaN(g)) {
+                editVenta.value = (c * (1 + g / 100)).toFixed(2);
+            }
+        }
+
+        function actualizarEditarDesdeVenta() {
+            const c = parseFloat(editCosto.value) || 0;
+            const v = parseFloat(editVenta.value) || 0;
+            if (c > 0 && v > 0) {
+                editGanancia.value = (((v - c) / c) * 100).toFixed(1);
+            }
+        }
+
+        editCosto.addEventListener("input", actualizarEditarDesdeGanancia);
+        editGanancia.addEventListener("input", actualizarEditarDesdeGanancia);
+        editVenta.addEventListener("input", actualizarEditarDesdeVenta);
+    });
+</script>
+
+<script>
+// --- 3. Filtros en vivo de Productos (texto + categoria + stock bajo + sin stock) ---
+(function () {
+    var B = window.Buscador;
+    var tbody = document.querySelector('#tablaProductos tbody');
+    var sinRes = document.getElementById('filaSinResultados');
+    var inpQ = document.getElementById('filtroBusqueda');
+    var selCat = document.getElementById('filtroCategoria');
+    var chkBajo = document.getElementById('filtroBajo');
+    var chkSinStock = document.getElementById('filtroSinStock');
+    var btnLimpiar = document.getElementById('btnLimpiarProductos');
+    var contador = document.getElementById('contadorProductos');
+    var btnX = document.getElementById('btnBorrarBusqueda');
+
+    var datos = Array.prototype.map.call(tbody.querySelectorAll('tr.fila-producto'), function (tr, i) {
+        return {
+            tr: tr,
+            idx: i,
+            campos: {
+                nombre: B.normalizar(tr.dataset.nombre),
+                codigo: B.normalizar(tr.dataset.codigo),
+                categoria: B.normalizar(tr.dataset.categoriaNombre)
+            }
+        };
+    });
+
+    function aplicar() {
+        var cat = selCat.value;
+        var bajo = chkBajo.checked;
+        var sinStock = chkSinStock.checked;
+        var base = datos.filter(function (d) {
+            var okCat = !cat || (cat === '__sin' ? d.tr.dataset.categoriaId === '' : d.tr.dataset.categoriaId === cat);
+            var okBajo = !bajo || d.tr.dataset.bajo === '1';
+            var okSinStock = !sinStock || d.tr.dataset.sinStock === '1';
+            var okTipo = true;
+            var selTipoEl = document.getElementById('filtroTipo');
+            if (selTipoEl && selTipoEl.value) {
+                okTipo = selTipoEl.value === 'combos' ? d.tr.dataset.combo === '1' : d.tr.dataset.combo !== '1';
+            }
+            return okCat && okBajo && okSinStock && okTipo;
+        });
+        var res = B.evaluar(inpQ.value, base, function (d) { return d.campos; });
+        var visibles = res.filter(function (r) { return r.visible; });
+        visibles.sort(function (a, b) { return (b.score - a.score) || (a.el.idx - b.el.idx); });
+
+        datos.forEach(function (d) { d.tr.classList.add('d-none'); });
+        visibles.forEach(function (r) {
+            r.el.tr.classList.remove('d-none');
+            tbody.appendChild(r.el.tr);
+        });
+        tbody.appendChild(sinRes);
+        sinRes.classList.toggle('d-none', visibles.length > 0);
+
+        contador.textContent = visibles.length + ' de ' + datos.length + ' producto' + (datos.length === 1 ? '' : 's');
+        var tipoActivo = document.getElementById('filtroTipo') ? document.getElementById('filtroTipo').value : '';
+        var hay = inpQ.value.trim() || cat || bajo || sinStock || tipoActivo;
+        btnLimpiar.classList.toggle('d-none', !hay);
+        btnX.classList.toggle('d-none', !inpQ.value);
+        // Lo que queda oculto se desmarca de la selección masiva
+        if (window.onProductosFiltrados) window.onProductosFiltrados();
+    }
+
+    inpQ.addEventListener('input', aplicar);
+    selCat.addEventListener('change', aplicar);
+    chkBajo.addEventListener('change', function () {
+        if (chkBajo.checked) chkSinStock.checked = false;
+        aplicar();
+    });
+    chkSinStock.addEventListener('change', function () {
+        if (chkSinStock.checked) chkBajo.checked = false;
+        aplicar();
+    });
+    btnLimpiar.addEventListener('click', function () {
+        inpQ.value = '';
+        selCat.value = '';
+        chkBajo.checked = false;
+        chkSinStock.checked = false;
+        if (location.search) history.replaceState(null, '', location.pathname);
+        aplicar();
+        inpQ.focus();
+    });
+
+    function limpiarBusqueda() {
+        inpQ.value = '';
+        aplicar();
+        inpQ.focus();
+    }
+    btnX.addEventListener('click', limpiarBusqueda);
+    inpQ.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && inpQ.value) {
+            e.preventDefault();
+            limpiarBusqueda();
+        }
+    });
+
+    // URL del listado con el estado actual de busqueda/filtros (para volver tras editar)
+    window.urlListadoActual = function () {
+        var p = new URLSearchParams();
+        if (inpQ.value.trim()) p.set('q', inpQ.value.trim());
+        if (selCat.value) p.set('categoria', selCat.value);
+        if (chkBajo.checked) p.set('alerta', '1');
+        if (chkSinStock.checked) p.set('sin_stock', '1');
+        var qs = p.toString();
+        return location.pathname + (qs ? '?' + qs : '');
+    };
+    // Re-aplica los filtros (lo usan la restauracion de estado y la gestion de categorias)
+    window.aplicarFiltrosProductos = aplicar;
+    window.reindexarProductos = function () {
+        datos.forEach(function (d) {
+            d.campos.categoria = B.normalizar(d.tr.dataset.categoriaNombre);
+        });
+        aplicar();
+    };
+    // Tras un ajuste AJAX: solo hace falta re-filtrar si hay un filtro por estado de stock activo
+    window.reaplicarFiltrosProductos = function () {
+        if (chkBajo.checked || chkSinStock.checked) aplicar();
+    };
+
+    aplicar();
+})();
+</script>
+
+<script>
+// --- 4. Ajuste de stock sin recargar la pagina (fetch) + modal de ajuste directo ---
+(function () {
+    var tbody = document.querySelector('#tablaProductos tbody');
+    var csrf = document.querySelector('#formEditarProducto input[name=csrfmiddlewaretoken]').value;
+    var toastEl = document.getElementById('toastStock');
+    var timerToast = null;
+
+    function toast(texto, tipo) {
+        toastEl.className = 'position-fixed bottom-0 end-0 m-4 alert alert-' + (tipo || 'success') + ' py-2 px-3 shadow';
+        toastEl.textContent = texto;
+        clearTimeout(timerToast);
+        timerToast = setTimeout(function () { toastEl.classList.add('d-none'); }, 2600);
+    }
+
+    function pedir(url, datos) {
+        var fd = new FormData();
+        Object.keys(datos).forEach(function (k) { fd.append(k, datos[k]); });
+        return fetch(url, {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+            headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+        }).then(function (r) {
+            return r.json().catch(function () { return { ok: false, error: 'Respuesta inesperada del servidor.' }; });
+        });
+    }
+
+    function filaPorId(id) {
+        return Array.prototype.filter.call(tbody.querySelectorAll('tr.fila-producto'), function (x) {
+            return x.dataset.id === id;
+        })[0];
+    }
+
+    function aplicarRespuesta(d) {
+        var tr = filaPorId(d.producto_id);
+        if (tr) {
+            var num = tr.querySelector('.stock-num');
+            num.textContent = d.stock_actual + ' u.';
+            num.className = 'stock-num ' + (d.estado_clase === 'danger' ? 'fw-bold text-white'
+                : d.estado_clase === 'warning' ? 'fw-bold text-warning' : 'fw-semibold text-light');
+            var badge = tr.querySelector('.stock-badge');
+            badge.textContent = '';
+            if (d.estado_clase !== 'success') {
+                var s = document.createElement('span');
+                s.className = 'badge bg-' + d.estado_clase + ' bg-opacity-25 text-' + d.estado_clase + ' border border-' + d.estado_clase + '-subtle';
+                s.style.fontSize = '0.68rem';
+                s.textContent = d.estado_label;
+                badge.appendChild(s);
+            }
+            tr.dataset.bajo = d.estado_clase === 'warning' ? '1' : '0';
+            tr.dataset.sinStock = d.estado_clase === 'danger' ? '1' : '0';
+            tr.querySelector('.btn-ajuste').dataset.stock = d.stock_actual;
+            var btnEditar = tr.querySelector('[data-bs-target="#modalEditarProducto"]');
+            if (btnEditar) btnEditar.dataset.stock = d.stock_actual;
+            var inpRestar = tr.querySelector('form input[name=accion][value=restar]');
+            if (inpRestar) inpRestar.closest('form').querySelector('button').disabled = d.stock_actual <= 0;
+        }
+        if (d.resumen) {
+            document.getElementById('resTotal').textContent = d.resumen.total;
+            document.getElementById('resBajo').textContent = d.resumen.bajo;
+            document.getElementById('resSin').textContent = d.resumen.sin_stock;
+        }
+        if (window.reaplicarFiltrosProductos) window.reaplicarFiltrosProductos();
+    }
+
+    // Botones + y - de cada fila
+    tbody.addEventListener('submit', function (e) {
+        var form = e.target;
+        if (!form.matches('form[action*="/productos/ajustar/"]')) return;
+        e.preventDefault();
+        var btn = form.querySelector('button');
+        btn.disabled = true;
+        pedir(form.action, { accion: form.querySelector('[name=accion]').value }).then(function (d) {
+            btn.disabled = false;
+            if (!d.ok) { toast(d.error || 'No se pudo ajustar el stock.', 'danger'); return; }
+            aplicarRespuesta(d);
+        }).catch(function () {
+            btn.disabled = false;
+            toast('Sin conexión con el servidor.', 'danger');
+        });
+    });
+
+    // Modal de ajuste directo
+    var modalEl = document.getElementById('modalAjusteDirecto');
+    var inpValor = document.getElementById('ajusteValor');
+    var inpMotivo = document.getElementById('ajusteMotivo');
+    var preview = document.getElementById('ajustePreview');
+    var errorEl = document.getElementById('ajusteError');
+    var btnGuardar = document.getElementById('ajusteGuardar');
+    var etiqueta = document.getElementById('ajusteEtiqueta');
+    var urlAjuste = '';
+    var stockAjuste = 0;
+
+    function modo() {
+        return document.getElementById('modoDelta').checked ? 'delta' : 'fijar';
+    }
+
+    function resultadoPrevisto() {
+        var txt = inpValor.value.trim();
+        var ok = modo() === 'fijar' ? /^[0-9]+$/.test(txt) : /^[+-]?[0-9]+$/.test(txt);
+        if (!ok) return null;
+        var v = parseInt(txt, 10);
+        return modo() === 'fijar' ? v : stockAjuste + v;
+    }
+
+    function actualizarPreview() {
+        errorEl.classList.add('d-none');
+        var nuevo = resultadoPrevisto();
+        if (nuevo === null) { preview.textContent = ''; return; }
+        var d = nuevo - stockAjuste;
+        preview.className = 'small mb-3 ' + (nuevo < 0 ? 'text-danger' : 'text-info');
+        preview.textContent = nuevo < 0 ? 'Quedaría en negativo.'
+            : 'Quedará en ' + nuevo + ' u. (' + (d > 0 ? '+' : '') + d + ')';
+    }
+
+    function actualizarModo() {
+        if (modo() === 'fijar') {
+            etiqueta.textContent = 'Stock real contado';
+            inpValor.placeholder = 'Ej: 4';
+        } else {
+            etiqueta.textContent = 'Cantidad a sumar (+) o restar (-)';
+            inpValor.placeholder = 'Ej: +24 o -3';
+        }
+        actualizarPreview();
+        inpValor.focus();
+    }
+
+    modalEl.addEventListener('show.bs.modal', function (ev) {
+        var b = ev.relatedTarget;
+        urlAjuste = b.dataset.url;
+        stockAjuste = parseInt(b.dataset.stock, 10) || 0;
+        document.getElementById('ajusteNombre').textContent = b.dataset.nombre;
+        document.getElementById('ajusteStock').textContent = stockAjuste;
+        document.getElementById('modoFijar').checked = true;
+        inpValor.value = '';
+        inpMotivo.value = '';
+        preview.textContent = '';
+        errorEl.classList.add('d-none');
+        etiqueta.textContent = 'Stock real contado';
+        inpValor.placeholder = 'Ej: 4';
+    });
+    modalEl.addEventListener('shown.bs.modal', function () { inpValor.focus(); });
+    document.getElementById('modoFijar').addEventListener('change', actualizarModo);
+    document.getElementById('modoDelta').addEventListener('change', actualizarModo);
+    inpValor.addEventListener('input', actualizarPreview);
+
+    function guardarAjuste() {
+        var nuevo = resultadoPrevisto();
+        if (nuevo === null) {
+            errorEl.textContent = 'Ingresá un número entero válido.';
+            errorEl.classList.remove('d-none');
+            return;
+        }
+        if (nuevo < 0) {
+            errorEl.textContent = 'El stock no puede quedar en negativo.';
+            errorEl.classList.remove('d-none');
+            return;
+        }
+        btnGuardar.disabled = true;
+        pedir(urlAjuste, { accion: modo(), valor: inpValor.value.trim(), motivo: inpMotivo.value.trim() }).then(function (d) {
+            btnGuardar.disabled = false;
+            if (!d.ok) {
+                errorEl.textContent = d.error || 'No se pudo guardar el ajuste.';
+                errorEl.classList.remove('d-none');
+                return;
+            }
+            aplicarRespuesta(d);
+            bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+            toast(d.delta === 0 ? 'Sin cambios: el stock ya era ese valor.' : 'Stock actualizado a ' + d.stock_actual + ' u.', d.delta === 0 ? 'secondary' : 'success');
+        }).catch(function () {
+            btnGuardar.disabled = false;
+            errorEl.textContent = 'Sin conexión con el servidor.';
+            errorEl.classList.remove('d-none');
+        });
+    }
+    btnGuardar.addEventListener('click', guardarAjuste);
+    [inpValor, inpMotivo].forEach(function (el) {
+        el.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); guardarAjuste(); }
+        });
+    });
+
+    // La posicion del scroll y los filtros al editar se conservan en la seccion 6
+})();
+</script>
+<script>
+// --- 5. Filtro por tipo (productos / combos) y enlace Editar de los combos ---
+(function () {
+    var selTipo = document.getElementById('filtroTipo');
+    var inpQ = document.getElementById('filtroBusqueda');
+    var btnLimpiar = document.getElementById('btnLimpiarProductos');
+    if (!selTipo || !inpQ) return;
+
+    // Reutiliza el re-filtrado en vivo de la seccion 3 disparando su evento 'input'
+    function refiltrar() { inpQ.dispatchEvent(new Event('input')); }
+    selTipo.addEventListener('change', refiltrar);
+    btnLimpiar.addEventListener('click', function () {
+        if (selTipo.value) { selTipo.value = ''; refiltrar(); }
+    });
+
+    // El tipo tambien forma parte de la URL del listado (para volver tras editar)
+    var urlBase = window.urlListadoActual;
+    window.urlListadoActual = function () {
+        var u = urlBase ? urlBase() : (location.pathname + location.search);
+        if (!selTipo.value) return u;
+        return u + (u.indexOf('?') === -1 ? '?' : '&') + 'tipo=' + encodeURIComponent(selTipo.value);
+    };
+
+    // Editar combo: conserva ?next= igual que los productos simples
+    document.querySelectorAll('a.btn-editar-combo').forEach(function (a) {
+        var href0 = a.getAttribute('href');
+        a.addEventListener('click', function () {
+            a.setAttribute('href', href0 + '?next=' + encodeURIComponent(window.urlListadoActual()));
+        });
+    });
+})();
+</script>
+<script>
+// --- 6. Conservar scroll y filtros al editar un producto o combo ---
+(function () {
+    var KEY = 'stockEstadoVista';
+    var inpQ = document.getElementById('filtroBusqueda');
+    var selCat = document.getElementById('filtroCategoria');
+    var selTipo = document.getElementById('filtroTipo');
+    var chkBajo = document.getElementById('filtroBajo');
+    var chkSin = document.getElementById('filtroSinStock');
+
+    function guardar() {
+        try {
+            sessionStorage.setItem(KEY, JSON.stringify({
+                y: window.scrollY,
+                q: inpQ.value,
+                cat: selCat.value,
+                tipo: selTipo ? selTipo.value : '',
+                bajo: chkBajo.checked,
+                sin: chkSin.checked,
+                t: Date.now()
+            }));
+        } catch (e) { /* sessionStorage no disponible */ }
+    }
+    function descartar() {
+        try { sessionStorage.removeItem(KEY); } catch (e) { /* nada */ }
+    }
+    window.guardarEstadoStock = guardar;
+
+    // Clic en "Editar" (producto: abre el modal; combo: navega a otra pantalla)
+    document.addEventListener('click', function (e) {
+        if (e.target.closest('[data-bs-target="#modalEditarProducto"], a.btn-editar-combo')) guardar();
+    });
+    var enviado = false;
+    document.getElementById('formEditarProducto').addEventListener('submit', function () {
+        enviado = true;
+        guardar();
+    });
+    // Si se cierra el modal sin guardar no hay nada que restaurar
+    document.getElementById('modalEditarProducto').addEventListener('hidden.bs.modal', function () {
+        if (!enviado) descartar();
+    });
+
+    // Restaurar al volver a cargar el listado
+    var raw = null;
+    try { raw = sessionStorage.getItem(KEY); } catch (e) { raw = null; }
+    if (!raw) return;
+    descartar();
+    var s = null;
+    try { s = JSON.parse(raw); } catch (e) { s = null; }
+    if (!s || (Date.now() - (s.t || 0)) > 30 * 60 * 1000) return;
+
+    inpQ.value = s.q || '';
+    selCat.value = s.cat || '';
+    if (selTipo) selTipo.value = s.tipo || '';
+    chkBajo.checked = !!s.bajo;
+    chkSin.checked = !!s.sin;
+    if (window.aplicarFiltrosProductos) window.aplicarFiltrosProductos();
+    requestAnimationFrame(function () {
+        setTimeout(function () { window.scrollTo(0, parseInt(s.y, 10) || 0); }, 0);
+    });
+})();
+</script>
+<script>
+// --- 7. Gestión de categorías (modal): renombrar, eliminar y asignar productos sin recargar ---
+(function () {
+    var CERO = '00000000-0000-0000-0000-000000000000';
+    var URLS = {
+        lista: "{% url 'kiosco:categorias_gestion' %}",
+        productos: "{% url 'kiosco:categoria_productos' '00000000-0000-0000-0000-000000000000' %}",
+        renombrar: "{% url 'kiosco:renombrar_categoria' '00000000-0000-0000-0000-000000000000' %}",
+        eliminar: "{% url 'kiosco:eliminar_categoria' '00000000-0000-0000-0000-000000000000' %}",
+        asignar: "{% url 'kiosco:asignar_categoria_producto' %}"
+    };
+    var csrf = document.querySelector('#formEditarProducto input[name=csrfmiddlewaretoken]').value;
+    var modalEl = document.getElementById('modalGestionCategorias');
+    var listaEl = document.getElementById('catLista');
+    var panelVacio = document.getElementById('catPanelVacio');
+    var panel = document.getElementById('catPanel');
+    var panelTitulo = document.getElementById('catPanelTitulo');
+    var panelCuenta = document.getElementById('catPanelCuenta');
+    var prodsEl = document.getElementById('catProductos');
+    var buscarEl = document.getElementById('catBuscar');
+    var resultadosEl = document.getElementById('catResultados');
+    var errorEl = document.getElementById('catError');
+    var toastEl = document.getElementById('toastStock');
+    var timerToast = null;
+
+    var cats = [];
+    var selId = null;
+    var enEdicion = null;
+    var productosSel = [];
+
+    function normalizar(t) {
+        return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+    function url(base, id) { return base.replace(CERO, id); }
+    function toast(texto, tipo) {
+        toastEl.className = 'position-fixed bottom-0 end-0 m-4 alert alert-' + (tipo || 'success') + ' py-2 px-3 shadow';
+        toastEl.textContent = texto;
+        clearTimeout(timerToast);
+        timerToast = setTimeout(function () { toastEl.classList.add('d-none'); }, 2600);
+    }
+    function mostrarError(texto) {
+        errorEl.textContent = texto || '';
+        errorEl.classList.toggle('d-none', !texto);
+    }
+    function pedir(urlDestino, metodo, datos) {
+        var opts = {
+            method: metodo,
+            credentials: 'same-origin',
+            headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+        };
+        if (metodo === 'POST') {
+            var fd = new FormData();
+            Object.keys(datos || {}).forEach(function (k) { fd.append(k, datos[k]); });
+            opts.body = fd;
+        }
+        return fetch(urlDestino, opts).then(function (r) {
+            return r.json().catch(function () { return { ok: false, error: 'Respuesta inesperada del servidor.' }; });
+        }).catch(function () {
+            return { ok: false, error: 'Sin conexión con el servidor.' };
+        });
+    }
+    function filas() {
+        return document.querySelectorAll('#tablaProductos tbody tr.fila-producto');
+    }
+    function filaPorId(id) {
+        return Array.prototype.filter.call(filas(), function (tr) { return tr.dataset.id === id; })[0];
+    }
+    function catPorId(id) {
+        return cats.filter(function (c) { return c.id === id; })[0];
+    }
+    function selectsCategoria() {
+        return document.querySelectorAll('#filtroCategoria, #edit_categoria, #id_categoria, #masivoCategoria');
+    }
+
+    // Mantiene la tabla de productos al día sin recargar la página
+    function actualizarFila(tr, catId, catNombre) {
+        tr.dataset.categoriaId = catId || '';
+        tr.dataset.categoriaNombre = catNombre || '';
+        var small = tr.querySelector('small.text-secondary');
+        if (small) small.textContent = catNombre || 'Sin categoría';
+        var btnEditar = tr.querySelector('[data-bs-target="#modalEditarProducto"]');
+        if (btnEditar) btnEditar.dataset.categoria = catId || '';
+    }
+    function reindexar() {
+        if (window.reindexarProductos) window.reindexarProductos();
+    }
+
+    function crearBoton(texto, clase, titulo, onClick) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-sm ' + clase;
+        b.textContent = texto;
+        if (titulo) b.title = titulo;
+        b.addEventListener('click', function (ev) { ev.stopPropagation(); onClick(b); });
+        return b;
+    }
+
+    function renderLista() {
+        listaEl.textContent = '';
+        if (!cats.length) {
+            var vacio = document.createElement('div');
+            vacio.className = 'text-secondary small p-2';
+            vacio.textContent = 'Todavía no hay categorías.';
+            listaEl.appendChild(vacio);
+            return;
+        }
+        cats.forEach(function (c) {
+            var item = document.createElement('div');
+            item.className = 'list-group-item d-flex align-items-center gap-2 py-2' + (c.id === selId ? ' active' : '');
+            item.style.cursor = 'pointer';
+            item.addEventListener('click', function () { seleccionar(c.id); });
+
+            if (enEdicion === c.id) {
+                var inp = document.createElement('input');
+                inp.type = 'text';
+                inp.maxLength = 100;
+                inp.className = 'form-control form-control-sm';
+                inp.value = c.nombre;
+                inp.addEventListener('click', function (ev) { ev.stopPropagation(); });
+                inp.addEventListener('keydown', function (ev) {
+                    if (ev.key === 'Enter') { ev.preventDefault(); renombrar(c.id, inp.value); }
+                    if (ev.key === 'Escape') { ev.preventDefault(); enEdicion = null; renderLista(); }
+                });
+                item.appendChild(inp);
+                item.appendChild(crearBoton('Guardar', 'btn-primary', '', function () { renombrar(c.id, inp.value); }));
+                item.appendChild(crearBoton('×', 'btn-outline-secondary', 'Cancelar', function () { enEdicion = null; renderLista(); }));
+                setTimeout(function () { inp.focus(); inp.select(); }, 0);
+            } else {
+                var nombre = document.createElement('span');
+                nombre.className = 'flex-grow-1 text-truncate fw-semibold';
+                nombre.textContent = c.nombre;
+                var badge = document.createElement('span');
+                badge.className = 'badge text-bg-secondary';
+                badge.textContent = c.total + (c.total === 1 ? ' producto' : ' productos');
+                item.appendChild(nombre);
+                item.appendChild(badge);
+                item.appendChild(crearBoton('Renombrar', 'btn-outline-light', 'Renombrar categoría', function () {
+                    enEdicion = c.id;
+                    renderLista();
+                }));
+                item.appendChild(crearBoton('Eliminar', 'btn-outline-danger', 'Eliminar categoría', function () { eliminar(c.id); }));
+            }
+            listaEl.appendChild(item);
+        });
+    }
+
+    function renderPanel() {
+        var c = selId ? catPorId(selId) : null;
+        panelVacio.classList.toggle('d-none', !!c);
+        panel.classList.toggle('d-none', !c);
+        if (!c) return;
+        panelTitulo.textContent = c.nombre;
+        panelCuenta.textContent = productosSel.length + (productosSel.length === 1 ? ' producto' : ' productos');
+        prodsEl.textContent = '';
+        if (!productosSel.length) {
+            var vacio = document.createElement('div');
+            vacio.className = 'text-secondary small p-2';
+            vacio.textContent = 'Esta categoría no tiene productos. Buscá abajo para asignar.';
+            prodsEl.appendChild(vacio);
+        }
+        productosSel.forEach(function (p) {
+            var item = document.createElement('div');
+            item.className = 'list-group-item d-flex align-items-center gap-2 py-1';
+            var nombre = document.createElement('span');
+            nombre.className = 'flex-grow-1 text-truncate';
+            nombre.textContent = p.nombre + (p.combo ? ' (combo)' : '');
+            item.appendChild(nombre);
+            item.appendChild(crearBoton('Quitar', 'btn-outline-warning', 'Dejar sin categoría', function (b) {
+                b.disabled = true;
+                asignar(p.id, '');
+            }));
+            prodsEl.appendChild(item);
+        });
+        renderResultados();
+    }
+
+    function renderResultados() {
+        resultadosEl.textContent = '';
+        if (!selId) return;
+        var q = normalizar(buscarEl.value).trim();
+        if (!q) return;
+        var tokens = q.split(/\s+/);
+        var encontrados = [];
+        Array.prototype.forEach.call(filas(), function (tr) {
+            if (encontrados.length >= 8 || tr.dataset.categoriaId === selId) return;
+            var texto = normalizar(tr.dataset.nombre + ' ' + tr.dataset.codigo + ' ' + tr.dataset.categoriaNombre);
+            var ok = tokens.every(function (t) { return texto.indexOf(t) !== -1; });
+            if (ok) encontrados.push(tr);
+        });
+        if (!encontrados.length) {
+            var vacio = document.createElement('div');
+            vacio.className = 'text-secondary small p-2';
+            vacio.textContent = 'Sin coincidencias entre los productos activos.';
+            resultadosEl.appendChild(vacio);
+            return;
+        }
+        encontrados.forEach(function (tr) {
+            var item = document.createElement('div');
+            item.className = 'list-group-item d-flex align-items-center gap-2 py-1';
+            var nombre = document.createElement('span');
+            nombre.className = 'flex-grow-1 text-truncate';
+            nombre.textContent = tr.dataset.nombre;
+            var actual = document.createElement('small');
+            actual.className = 'text-secondary';
+            actual.textContent = tr.dataset.categoriaNombre || 'Sin categoría';
+            item.appendChild(nombre);
+            item.appendChild(actual);
+            item.appendChild(crearBoton('Asignar', 'btn-primary', 'Asignar a esta categoría', function (b) {
+                b.disabled = true;
+                asignar(tr.dataset.id, selId);
+            }));
+            resultadosEl.appendChild(item);
+        });
+    }
+
+    function cargarLista() {
+        return pedir(URLS.lista, 'GET').then(function (d) {
+            if (!d.ok) { mostrarError(d.error || 'No se pudieron cargar las categorías.'); return; }
+            mostrarError('');
+            cats = d.categorias;
+            if (selId && !catPorId(selId)) selId = null;
+            renderLista();
+            if (selId) return cargarProductos(); else renderPanel();
+        });
+    }
+    function cargarProductos() {
+        if (!selId) { renderPanel(); return Promise.resolve(); }
+        var id = selId;
+        return pedir(url(URLS.productos, id), 'GET').then(function (d) {
+            if (id !== selId) return;
+            if (!d.ok) { mostrarError(d.error || 'No se pudieron cargar los productos.'); return; }
+            productosSel = d.productos;
+            renderPanel();
+        });
+    }
+    function seleccionar(id) {
+        selId = id;
+        buscarEl.value = '';
+        renderLista();
+        cargarProductos();
+    }
+
+    function renombrar(id, nombre) {
+        mostrarError('');
+        pedir(url(URLS.renombrar, id), 'POST', { nombre: nombre }).then(function (d) {
+            if (!d.ok) { mostrarError(d.error || 'No se pudo renombrar.'); return; }
+            var c = catPorId(id);
+            if (c) c.nombre = d.categoria.nombre;
+            enEdicion = null;
+            Array.prototype.forEach.call(selectsCategoria(), function (sel) {
+                Array.prototype.forEach.call(sel.options, function (o) {
+                    if (o.value === id) o.textContent = d.categoria.nombre;
+                });
+            });
+            Array.prototype.forEach.call(filas(), function (tr) {
+                if (tr.dataset.categoriaId === id) actualizarFila(tr, id, d.categoria.nombre);
+            });
+            reindexar();
+            renderLista();
+            renderPanel();
+            toast('Categoría renombrada.');
+        });
+    }
+
+    function eliminar(id) {
+        var c = catPorId(id);
+        if (!c) return;
+        var aviso = '¿Eliminar la categoría "' + c.nombre + '"?';
+        if (c.total) aviso += ' Sus ' + c.total + ' producto' + (c.total === 1 ? '' : 's') + ' quedarán sin categoría.';
+        aviso += ' No se borra ningún producto.';
+        if (!window.confirm(aviso)) return;
+        mostrarError('');
+        pedir(url(URLS.eliminar, id), 'POST').then(function (d) {
+            if (!d.ok) { mostrarError(d.error || 'No se pudo eliminar.'); return; }
+            Array.prototype.forEach.call(filas(), function (tr) {
+                if (tr.dataset.categoriaId === id) actualizarFila(tr, '', '');
+            });
+            Array.prototype.forEach.call(selectsCategoria(), function (sel) {
+                if (sel.value === id) sel.value = '';
+                Array.prototype.forEach.call(Array.prototype.slice.call(sel.options), function (o) {
+                    if (o.value === id) sel.removeChild(o);
+                });
+            });
+            cats = cats.filter(function (x) { return x.id !== id; });
+            if (selId === id) { selId = null; productosSel = []; }
+            reindexar();
+            renderLista();
+            renderPanel();
+            toast('Categoría eliminada.' + (d.liberados ? ' ' + d.liberados + ' producto(s) quedaron sin categoría.' : ''));
+        });
+    }
+
+    function asignar(productoId, categoriaId) {
+        mostrarError('');
+        pedir(URLS.asignar, 'POST', { producto_id: productoId, categoria_id: categoriaId }).then(function (d) {
+            if (!d.ok) { mostrarError(d.error || 'No se pudo asignar.'); renderPanel(); return; }
+            var tr = filaPorId(d.producto_id);
+            if (tr) actualizarFila(tr, d.categoria_id, d.categoria_nombre);
+            cats = d.categorias;
+            reindexar();
+            renderLista();
+            cargarProductos();
+        });
+    }
+
+    buscarEl.addEventListener('input', renderResultados);
+    modalEl.addEventListener('show.bs.modal', function () {
+        enEdicion = null;
+        buscarEl.value = '';
+        mostrarError('');
+        cargarLista();
+    });
+})();
+</script>
+<script>
+// --- 8. Selección masiva, barra flotante y acciones en bloque ---
+(function () {
+    var URL_MASIVO = "{% url 'kiosco:acciones_masivas_productos' %}";
+    var csrf = document.querySelector('#formEditarProducto input[name=csrfmiddlewaretoken]').value;
+    var tbody = document.querySelector('#tablaProductos tbody');
+    var maestro = document.getElementById('chkMaestro');
+    var barra = document.getElementById('barraMasiva');
+    var espacio = document.getElementById('espacioBarra');
+    var contador = document.getElementById('barraContador');
+    var modalEl = document.getElementById('modalMasivo');
+    var titulo = document.getElementById('masivoTitulo');
+    var subtitulo = document.getElementById('masivoSubtitulo');
+    var secCat = document.getElementById('masivoSecCategoria');
+    var secAct = document.getElementById('masivoSecActivo');
+    var secPre = document.getElementById('masivoSecPrecio');
+    var errorEl = document.getElementById('masivoError');
+    var btnAplicar = document.getElementById('masivoAplicar');
+    var selCat = document.getElementById('masivoCategoria');
+    var inpPct = document.getElementById('masivoPct');
+    var selAlcance = document.getElementById('masivoAlcance');
+    var selRedondeo = document.getElementById('masivoRedondeo');
+    var selDireccion = document.getElementById('masivoDireccion');
+    var selPrev = document.getElementById('masivoPreviewProducto');
+    var prevEl = document.getElementById('masivoPreview');
+    var accionActual = '';
+    var marcadasModal = [];
+
+    function filas() { return Array.prototype.slice.call(tbody.querySelectorAll('tr.fila-producto')); }
+    function checkDe(tr) { return tr.querySelector('.chk-fila'); }
+    function visibles() { return filas().filter(function (tr) { return !tr.classList.contains('d-none'); }); }
+    function marcadas() { return filas().filter(function (tr) { return checkDe(tr).checked; }); }
+
+    function actualizar() {
+        var n = marcadas().length;
+        barra.style.display = n ? 'flex' : 'none';
+        espacio.style.display = n ? 'block' : 'none';
+        contador.textContent = n + (n === 1 ? ' seleccionado' : ' seleccionados');
+        var vis = visibles();
+        var marcVis = vis.filter(function (tr) { return checkDe(tr).checked; }).length;
+        maestro.checked = vis.length > 0 && marcVis === vis.length;
+        maestro.indeterminate = marcVis > 0 && marcVis < vis.length;
+    }
+
+    maestro.addEventListener('change', function () {
+        visibles().forEach(function (tr) {
+            checkDe(tr).checked = maestro.checked;
+            tr.classList.toggle('table-active', maestro.checked);
+        });
+        actualizar();
+    });
+    tbody.addEventListener('change', function (e) {
+        if (!e.target.classList.contains('chk-fila')) return;
+        e.target.closest('tr').classList.toggle('table-active', e.target.checked);
+        actualizar();
+    });
+    document.getElementById('btnMasivoLimpiar').addEventListener('click', function () {
+        filas().forEach(function (tr) { checkDe(tr).checked = false; tr.classList.remove('table-active'); });
+        actualizar();
+    });
+
+    // Al filtrar, lo que queda oculto se desmarca: la acción solo toca lo que se ve
+    window.onProductosFiltrados = function () {
+        filas().forEach(function (tr) {
+            if (tr.classList.contains('d-none') && checkDe(tr).checked) {
+                checkDe(tr).checked = false;
+                tr.classList.remove('table-active');
+            }
+        });
+        actualizar();
+    };
+
+    // ---- vista previa del ajuste de precio ----
+    function formato(n) {
+        return '$ ' + n.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    }
+    function aplicarPct(base, pct) {
+        return Math.round(base * (100 + pct)) / 100;
+    }
+    function redondear(valor, mult, dir) {
+        valor = Math.round(valor * 100) / 100;
+        if (!mult) return valor;
+        var q = valor / mult;
+        q = dir === 'arriba' ? Math.ceil(q - 1e-9) : Math.round(q);
+        return Math.round(q * mult * 100) / 100;
+    }
+    function actualizarPreview() {
+        var tr = marcadasModal[parseInt(selPrev.value, 10) || 0];
+        prevEl.className = 'small mt-2';
+        if (!tr) { prevEl.textContent = ''; return; }
+        var pct = parseFloat(inpPct.value);
+        var mult = parseInt(selRedondeo.value, 10) || 0;
+        selDireccion.disabled = !mult;
+        if (isNaN(pct)) {
+            if (!mult) { prevEl.className += ' text-secondary'; prevEl.textContent = 'Ingresá un porcentaje (ej: 5, 10 o -5) para ver la vista previa.'; return; }
+            pct = 0;
+        }
+        if (pct <= -100 || pct > 1000) {
+            prevEl.className += ' text-danger';
+            prevEl.textContent = 'El porcentaje debe ser mayor a -100 y hasta 1000.';
+            return;
+        }
+        var venta = parseFloat(tr.dataset.precioVenta) || 0;
+        var nuevaVenta = redondear(aplicarPct(venta, pct), mult, selDireccion.value);
+        var texto = 'Precio de venta: ' + formato(venta) + ' → ' + formato(nuevaVenta);
+        var invalido = nuevaVenta <= 0;
+        if (selAlcance.value === 'costo_venta') {
+            if (tr.dataset.combo === '1') {
+                texto += ' · Costo: el combo no tiene costo propio (no se modifica)';
+            } else {
+                var costo = parseFloat(tr.dataset.precioCosto) || 0;
+                texto += ' · Costo: ' + formato(costo) + ' → ' + formato(aplicarPct(costo, pct));
+            }
+        }
+        prevEl.className += invalido ? ' text-danger' : ' text-info';
+        prevEl.textContent = invalido ? texto + ' (precio inválido)' : texto;
+    }
+    [inpPct, selAlcance, selRedondeo, selDireccion, selPrev].forEach(function (el) {
+        el.addEventListener('input', actualizarPreview);
+        el.addEventListener('change', actualizarPreview);
+    });
+
+    // ---- modal de acción masiva ----
+    function mostrarError(texto) {
+        errorEl.textContent = texto || '';
+        errorEl.classList.toggle('d-none', !texto);
+    }
+    function abrir(accion) {
+        marcadasModal = marcadas();
+        if (!marcadasModal.length) return;
+        accionActual = accion;
+        mostrarError('');
+        var n = marcadasModal.length;
+        subtitulo.textContent = 'Se aplicará a ' + n + (n === 1 ? ' producto marcado' : ' productos marcados');
+        secCat.classList.toggle('d-none', accion !== 'categoria');
+        secAct.classList.toggle('d-none', accion !== 'activo');
+        secPre.classList.toggle('d-none', accion !== 'precio');
+        if (accion === 'categoria') {
+            titulo.textContent = 'Asignar categoría';
+            selCat.value = '__elegir';
+        } else if (accion === 'activo') {
+            titulo.textContent = 'Activar / Desactivar';
+            Array.prototype.forEach.call(modalEl.querySelectorAll('input[name=masivoActivo]'), function (r) { r.checked = false; });
+        } else {
+            titulo.textContent = 'Ajustar precio por porcentaje';
+            inpPct.value = '';
+            selAlcance.value = 'venta';
+            selRedondeo.value = '0';
+            selDireccion.value = 'cercano';
+            selPrev.textContent = '';
+            marcadasModal.slice(0, 100).forEach(function (tr, i) {
+                var o = document.createElement('option');
+                o.value = String(i);
+                o.textContent = tr.dataset.nombre;
+                selPrev.appendChild(o);
+            });
+            actualizarPreview();
+        }
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+    document.getElementById('btnMasivoCategoria').addEventListener('click', function () { abrir('categoria'); });
+    document.getElementById('btnMasivoActivo').addEventListener('click', function () { abrir('activo'); });
+    document.getElementById('btnMasivoPrecio').addEventListener('click', function () { abrir('precio'); });
+
+    function aplicar() {
+        var datos = { accion: accionActual, ids: JSON.stringify(marcadasModal.map(function (tr) { return tr.dataset.id; })) };
+        if (accionActual === 'categoria') {
+            if (selCat.value === '__elegir') { mostrarError('Elegí una categoría (o "Sin categoría").'); return; }
+            datos.categoria_id = selCat.value;
+        } else if (accionActual === 'activo') {
+            var r = modalEl.querySelector('input[name=masivoActivo]:checked');
+            if (!r) { mostrarError('Elegí si querés activar o desactivar.'); return; }
+            datos.valor = r.value;
+        } else {
+            if (isNaN(parseFloat(inpPct.value)) && !(parseInt(selRedondeo.value, 10) > 0)) {
+                mostrarError('Ingresá un porcentaje (ej: 5, 10 o -5) o elegí un redondeo.');
+                return;
+            }
+            datos.porcentaje = inpPct.value.trim() || '0';
+            datos.alcance = selAlcance.value;
+            datos.redondeo = selRedondeo.value;
+            datos.direccion = selDireccion.value;
+        }
+        var fd = new FormData();
+        Object.keys(datos).forEach(function (k) { fd.append(k, datos[k]); });
+        btnAplicar.disabled = true;
+        mostrarError('');
+        fetch(URL_MASIVO, {
+            method: 'POST',
+            body: fd,
+            credentials: 'same-origin',
+            headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' }
+        }).then(function (r) {
+            return r.json().catch(function () { return { ok: false, error: 'Respuesta inesperada del servidor.' }; });
+        }).then(function (d) {
+            btnAplicar.disabled = false;
+            if (!d.ok) { mostrarError(d.error || 'No se pudo aplicar la acción.'); return; }
+            // Se recarga para mostrar los datos nuevos, conservando scroll y filtros
+            if (window.guardarEstadoStock) window.guardarEstadoStock();
+            window.location.reload();
+        }).catch(function () {
+            btnAplicar.disabled = false;
+            mostrarError('Sin conexión con el servidor.');
+        });
+    }
+    btnAplicar.addEventListener('click', aplicar);
+
+    actualizar();
+})();
+</script>
+{% endblock %}
