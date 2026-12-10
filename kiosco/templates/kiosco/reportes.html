@@ -85,6 +85,7 @@
                     <th class="text-end">Costo reposición</th>
                     <th class="text-end">Ganancia</th>
                     <th class="text-end">Margen</th>
+                    <th></th>
                 </tr>
             </thead>
             <tbody>
@@ -96,9 +97,15 @@
                     <td class="text-end text-warning">$ {{ c.costo|floatformat:"2g" }}</td>
                     <td class="text-end text-success">$ {{ c.ganancia|floatformat:"2g" }}</td>
                     <td class="text-end">{{ c.margen_pct|floatformat:1 }} %</td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-sm btn-outline-info btn-ver-productos"
+                                data-categoria="{{ c.clave }}" data-nombre="{{ c.nombre }}">
+                            <i class="bi bi-list-ul me-1"></i>Ver productos
+                        </button>
+                    </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="6" class="text-center text-secondary py-4">No hay ventas cobradas en el período elegido.</td></tr>
+                <tr><td colspan="7" class="text-center text-secondary py-4">No hay ventas cobradas en el período elegido.</td></tr>
                 {% endfor %}
             </tbody>
             {% if categorias %}
@@ -110,12 +117,122 @@
                     <td class="text-end text-warning">$ {{ totales_cat.costo|floatformat:"2g" }}</td>
                     <td class="text-end text-success">$ {{ totales_cat.ganancia|floatformat:"2g" }}</td>
                     <td class="text-end">{{ totales_cat.margen_pct|floatformat:1 }} %</td>
+                    <td></td>
                 </tr>
             </tfoot>
             {% endif %}
         </table>
     </div>
 </div>
+
+<!-- Modal: productos vendidos de una categoría -->
+<div class="modal fade" id="modalProductosCategoria" tabindex="-1" aria-hidden="true" data-periodo="{{ periodo_texto }}">
+    <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+        <div class="modal-content" style="background-color: #26303e; border: 1px solid #334155;">
+            <div class="modal-header border-bottom border-secondary-subtle">
+                <div>
+                    <h5 class="modal-title fw-bold text-white mb-0" id="modalProdCatTitulo">Productos</h5>
+                    <small class="text-secondary" id="modalProdCatPeriodo"></small>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table class="table table-kiosco table-hover table-sm align-middle mb-0">
+                        <thead>
+                            <tr class="text-secondary small text-uppercase">
+                                <th>Producto</th>
+                                <th class="text-end">Unidades vendidas</th>
+                                <th class="text-end">Vendido ($)</th>
+                                <th class="text-end">Costo a reponer ($)</th>
+                                <th class="text-end">Ganancia ($)</th>
+                                <th class="text-end">Stock actual</th>
+                            </tr>
+                        </thead>
+                        <tbody id="modalProdCatCuerpo"></tbody>
+                        <tfoot id="modalProdCatPie"></tfoot>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-secondary-subtle">
+                <button type="button" class="btn btn-outline-light" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{{ productos_por_categoria|json_script:"productos-categoria" }}
+<script>
+(function () {
+    var datos = JSON.parse(document.getElementById('productos-categoria').textContent);
+    var modalEl = document.getElementById('modalProductosCategoria');
+    var cuerpo = document.getElementById('modalProdCatCuerpo');
+    var pie = document.getElementById('modalProdCatPie');
+
+    function fmt(n) {
+        return n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function celda(tr, texto, clase) {
+        var td = document.createElement('td');
+        if (clase) td.className = clase;
+        td.textContent = texto;
+        tr.appendChild(td);
+        return td;
+    }
+
+    document.addEventListener('click', function (e) {
+        var btn = e.target.closest('.btn-ver-productos');
+        if (!btn) return;
+        var lista = datos[btn.dataset.categoria] || [];
+        document.getElementById('modalProdCatTitulo').textContent = btn.dataset.nombre;
+        document.getElementById('modalProdCatPeriodo').textContent = 'Período: ' + (modalEl.dataset.periodo || '');
+
+        cuerpo.textContent = '';
+        pie.textContent = '';
+        var tot = { unidades: 0, vendido: 0, costo: 0, ganancia: 0 };
+
+        lista.forEach(function (p) {
+            var tr = document.createElement('tr');
+            var td = celda(tr, p.nombre);
+            if (p.es_combo) {
+                var b = document.createElement('span');
+                b.className = 'badge bg-info bg-opacity-25 text-info border border-info-subtle ms-2';
+                b.style.fontSize = '0.62rem';
+                b.textContent = 'COMBO';
+                td.appendChild(b);
+            }
+            celda(tr, String(p.unidades), 'text-end fw-semibold');
+            celda(tr, '$ ' + fmt(p.vendido), 'text-end');
+            celda(tr, '$ ' + fmt(p.costo), 'text-end text-warning');
+            celda(tr, '$ ' + fmt(p.ganancia), 'text-end ' + (p.ganancia < 0 ? 'text-danger' : 'text-success'));
+            celda(tr, String(p.stock_actual), 'text-end ' + (p.stock_actual <= 0 ? 'text-danger' : ''));
+            cuerpo.appendChild(tr);
+            tot.unidades += p.unidades;
+            tot.vendido += p.vendido;
+            tot.costo += p.costo;
+            tot.ganancia += p.ganancia;
+        });
+
+        if (!lista.length) {
+            var vacio = document.createElement('tr');
+            var tdv = celda(vacio, 'Sin productos vendidos en el período.', 'text-center text-secondary py-3');
+            tdv.colSpan = 6;
+            cuerpo.appendChild(vacio);
+        } else {
+            var fila = document.createElement('tr');
+            fila.className = 'fila-total';
+            celda(fila, 'TOTAL');
+            celda(fila, String(tot.unidades), 'text-end');
+            celda(fila, '$ ' + fmt(tot.vendido), 'text-end');
+            celda(fila, '$ ' + fmt(tot.costo), 'text-end text-warning');
+            celda(fila, '$ ' + fmt(tot.ganancia), 'text-end ' + (tot.ganancia < 0 ? 'text-danger' : 'text-success'));
+            celda(fila, '—', 'text-end text-secondary');
+            pie.appendChild(fila);
+        }
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    });
+})();
+</script>
 
 <!-- Top 15 productos + franjas horarias -->
 <div class="row g-3">

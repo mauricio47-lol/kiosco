@@ -47,6 +47,19 @@ def _pct(parte, total):
     return (Decimal(parte) * 100 / Decimal(total)).quantize(DECIMO)
 
 
+def _texto_periodo(desde, hasta):
+    """Texto legible del período filtrado para el modal de productos por categoría."""
+    if desde and hasta:
+        if desde == hasta:
+            return f"{desde:%d/%m/%Y}"
+        return f"{desde:%d/%m/%Y} al {hasta:%d/%m/%Y}"
+    if desde:
+        return f"Desde el {desde:%d/%m/%Y}"
+    if hasta:
+        return f"Hasta el {hasta:%d/%m/%Y}"
+    return "Todo el período"
+
+
 def _costo_unitario(producto):
     costo = producto.costo_calculado
     if callable(costo):
@@ -76,6 +89,7 @@ def vista_reportes(request):
     costo_reposicion = CERO
     por_categoria = {}
     por_producto = {}
+    por_cat_prod = {}  # clave de categoría -> {pk del producto: acumulados}
     for d in detalles:
         producto = d.producto
         costo_linea = _costo_unitario(producto) * d.cantidad
@@ -84,6 +98,7 @@ def vista_reportes(request):
         costo_reposicion += costo_linea
 
         categoria = producto.categoria.nombre if producto.categoria_id else "Sin categoría"
+        clave_cat = categoria if producto.categoria_id else "sin_categoria"
 
         cat = por_categoria.setdefault(
             categoria, {"nombre": categoria, "unidades": 0, "vendido": CERO, "costo": CERO}
@@ -91,6 +106,22 @@ def vista_reportes(request):
         cat["unidades"] += d.cantidad
         cat["vendido"] += vendido_linea
         cat["costo"] += costo_linea
+        cat["clave"] = clave_cat
+
+        fila_prod = por_cat_prod.setdefault(clave_cat, {}).setdefault(
+            producto.pk,
+            {
+                "producto": producto,
+                "nombre": producto.nombre,
+                "es_combo": bool(producto.es_combo),
+                "unidades": 0,
+                "vendido": CERO,
+                "costo": CERO,
+            },
+        )
+        fila_prod["unidades"] += d.cantidad
+        fila_prod["vendido"] += vendido_linea
+        fila_prod["costo"] += costo_linea
 
         prod = por_producto.setdefault(
             producto.pk,
@@ -99,6 +130,24 @@ def vista_reportes(request):
         prod["unidades"] += d.cantidad
         prod["vendido"] += vendido_linea
         prod["ganancia"] += ganancia_linea
+
+    # --- Productos exactos vendidos por categoría (para el modal "Ver productos") ---
+    productos_por_categoria = {}
+    for clave_cat, filas in por_cat_prod.items():
+        lista = [
+            {
+                "nombre": f["nombre"],
+                "es_combo": f["es_combo"],
+                "unidades": f["unidades"],
+                "vendido": round(float(f["vendido"]), 2),
+                "costo": round(float(f["costo"]), 2),
+                "ganancia": round(float(f["vendido"] - f["costo"]), 2),
+                "stock_actual": f["producto"].stock_disponible,
+            }
+            for f in filas.values()
+        ]
+        lista.sort(key=lambda p: (p["unidades"], p["vendido"]), reverse=True)
+        productos_por_categoria[clave_cat] = lista
 
     ganancia_bruta = total_vendido - costo_reposicion
     margen_pct = _pct(ganancia_bruta, total_vendido)
@@ -150,5 +199,7 @@ def vista_reportes(request):
         "totales_cat": totales_cat,
         "top_productos": top_productos,
         "franjas": franjas,
+        "productos_por_categoria": productos_por_categoria,
+        "periodo_texto": _texto_periodo(desde, hasta),
     }
     return render(request, "kiosco/reportes.html", contexto)
