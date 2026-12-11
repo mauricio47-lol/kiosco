@@ -17,13 +17,13 @@ from .excel_caja import programar_actualizacion_por_venta
 from .excel_catalogo import programar_actualizacion_catalogo
 from .combos_utils import (
     productos_activos_con_estado,
-    items_combo_json,
+    items_combo_json,   
     productos_para_caja,
     resumen_stock,
     vender_combo,
 )
 from .forms import ProductoForm
-from .models_turnos import Turno
+from .models import Turno
 from .pago_mixto import parsear_montos_mixto
 from .models import (
     Categoria,

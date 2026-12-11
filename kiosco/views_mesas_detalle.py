@@ -20,8 +20,8 @@ from .combos_utils import (
 )
 from .excel_catalogo import programar_actualizacion_catalogo
 from .models import MovimientoStock, Producto
-from .models_mesas import DetalleMesa, Mesa
-from .models_turnos import Turno
+from .models import DetalleMesa, Mesa
+from .models import Turno
 
 
 # ------------------------------------------------------------------ stock

@@ -18,7 +18,7 @@ from .excel_catalogo import programar_actualizacion_catalogo
 from .combos_utils import ajustar_detalle_combo, devolver_parte_detalle
 from .pago_mixto import parsear_montos_mixto
 from .models import DetalleVenta, MovimientoStock, Producto, Venta
-from .models_turnos import Turno
+from .models import Turno
 
 LIMITE_VENTAS = 200
 

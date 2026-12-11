@@ -1,4 +1,4 @@
-from .models_mesas import Mesa
+from .models import Mesa
 
 
 def mesas_abiertas(request):

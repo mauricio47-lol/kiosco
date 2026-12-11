@@ -9,7 +9,7 @@ from django.views.decorators.http import require_POST
 from .combos_utils import parte_proporcional, sumar_consumos, texto_variante
 from .excel_caja import programar_actualizacion_por_venta
 from .models import DetalleVenta, Venta
-from .models_turnos import Turno
+from .models import Turno
 from .pago_mixto import parsear_montos_mixto
 from .views_mesas_detalle import _mesa_abierta
 

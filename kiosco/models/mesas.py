@@ -28,17 +28,14 @@ class Mesa(models.Model):
 
     @property
     def total(self):
-        """Suma de los subtotales de todas las líneas de la mesa."""
         return self.detalles.aggregate(t=Sum("subtotal"))["t"] or Decimal("0.00")
 
     @property
     def cantidad_items(self):
-        """Suma de las cantidades de todas las líneas de la mesa."""
         return self.detalles.aggregate(c=Sum("cantidad"))["c"] or 0
 
     @property
     def ultima_ronda(self):
-        """Última línea agregada (por hora de carga), o None si la mesa está vacía."""
         return self.detalles.select_related("producto").order_by("-agregado_en").first()
 
 
@@ -51,7 +48,6 @@ class DetalleMesa(models.Model):
     cantidad = models.PositiveIntegerField(default=1)
     precio_unitario = models.DecimalField(max_digits=12, decimal_places=2)
     subtotal = models.DecimalField(max_digits=12, decimal_places=2)
-    # Combos: productos exactos consumidos y texto de la elección (ver DetalleVenta)
     opciones_combo_json = models.JSONField(default=list, blank=True)
     detalle_variante = models.CharField(max_length=250, blank=True, default="")
     agregado_en = models.DateTimeField(auto_now_add=True)

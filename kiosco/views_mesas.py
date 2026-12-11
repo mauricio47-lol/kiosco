@@ -3,7 +3,7 @@ from django.db.models import Prefetch
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from .models_mesas import DetalleMesa, Mesa
+from .models import DetalleMesa, Mesa
 
 NOMBRES_RAPIDOS = ["Mesa 1", "Mesa 2", "Mesa 3", "Mesa 4"]
 PREVIEW_ITEMS = 3

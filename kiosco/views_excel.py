@@ -5,7 +5,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from . import excel_caja, excel_catalogo
-from .models_turnos import Turno
+from .models import Turno
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 

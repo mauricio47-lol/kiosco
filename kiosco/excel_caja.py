@@ -259,13 +259,13 @@ def ventas_del_turno(turno):
 
 
 def _todos_los_turnos():
-    from .models_turnos import Turno
+    from .models import Turno
     return list(Turno.objects.all())
 
 
 def turno_de_fecha(fecha_hora):
     from django.db.models import Q
-    from .models_turnos import Turno
+    from .models import Turno
     return (Turno.objects.filter(abierto_en__lte=fecha_hora)
             .filter(Q(cerrado_en__isnull=True) | Q(cerrado_en__gte=fecha_hora))
             .order_by("-abierto_en").first())
@@ -351,7 +351,7 @@ def exportar_turno_bytes(turno):
 # --------------------------------------------------------------- disparadores
 def _tarea(turno_pk):
     try:
-        from .models_turnos import Turno
+        from .models import Turno
         t = Turno.objects.filter(pk=turno_pk).first()
         if t:
             actualizar_turno_sync(t)

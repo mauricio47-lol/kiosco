@@ -13,7 +13,7 @@ from .models import DetalleVenta, Mesa, Venta
 from .backup_db import respaldar_base_datos
 from .excel_caja import cerrar_y_verificar, programar_actualizacion_turno
 from .excel_catalogo import actualizar_catalogo_sync
-from .models_turnos import Turno
+from .models import Turno
 
 CERO = Decimal("0.00")
 logger = logging.getLogger(__name__)
