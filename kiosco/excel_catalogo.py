@@ -28,9 +28,9 @@ HOJA_INFO = "Información"
 ENCABEZADOS = [
     "Producto", "Variante", "Código SKU", "Código producto base", "Proveedor",
     "Sucursal", "Stock", "Unidad", "Controla stock", "Precio costo",
-    "Precio público", "Costo heredado", "Precio heredado",
+    "Precio público", "Costo heredado", "Precio heredado", "Categoría",
 ]
-ANCHOS = dict(zip("ABCDEFGHIJKLM", [34, 28, 20, 24, 24, 22, 14, 12, 16, 16, 16, 16, 17]))
+ANCHOS = dict(zip("ABCDEFGHIJKLMN", [34, 28, 20, 24, 24, 22, 14, 12, 16, 16, 16, 16, 17, 22]))
 FMT_TEXTO, FMT_NUM = "@", "#,##0.00"
 _FILL_HEAD = PatternFill("solid", fgColor="FF4472C4")
 _FILL_ALT = PatternFill("solid", fgColor="FFF4F7FB")
@@ -113,10 +113,11 @@ def construir_workbook(productos):
     for i, p in enumerate(productos):
         r = i + 2
         codigo = p.codigo_barras or ""
+        categoria = p.categoria.nombre if p.categoria else ""
         valores = [
             p.nombre, "", codigo, codigo, "Sin proveedor", sucursal,
             float(p.stock_actual), "Unidad", "Sí",
-            float(p.precio_costo), float(p.precio_venta), "No", "No",
+            float(p.precio_costo), float(p.precio_venta), "No", "No", categoria,
         ]
         for col, v in enumerate(valores, start=1):
             c = ws.cell(row=r, column=col, value=v)
@@ -132,7 +133,7 @@ def construir_workbook(productos):
         ws.column_dimensions[letra].width = ancho
     ws.freeze_panes = "A2"
     ultima = max(len(productos) + 1, 1)
-    ws.auto_filter.ref = f"A1:M{ultima}"
+    ws.auto_filter.ref = f"A1:N{ultima}"
 
     info = wb.create_sheet(HOJA_INFO)
     ahora = timezone.localtime() if timezone.is_aware(timezone.now()) else timezone.now()
@@ -153,9 +154,9 @@ def construir_workbook(productos):
 
 def _productos_activos():
     from .models import Producto
-    # Solo productos fisicos: los combos no van al respaldo de 13 columnas (al reimportar
+    # Solo productos fisicos: los combos no van al respaldo de 14 columnas (al reimportar
     # se pisarian o duplicarian como productos simples).
-    return Producto.objects.filter(activo=True, es_combo=False).order_by("nombre")
+    return Producto.objects.filter(activo=True, es_combo=False).select_related("categoria").order_by("nombre")
 
 
 def workbook_catalogo():
@@ -302,9 +303,15 @@ def leer_filas(archivo):
     filas = ws.iter_rows(values_only=True)
     cab = next(filas, None) or ()
     cab = [("" if v is None else str(v).strip()) for v in cab][: len(ENCABEZADOS)]
-    if cab != ENCABEZADOS:
+    if cab not in (ENCABEZADOS, ENCABEZADOS[:-1]):
         raise FormatoInvalido("Los encabezados no coinciden con los del archivo exportado.")
-    return [f for f in filas if f and any(v not in (None, "") for v in f)]
+    n_cols = len(cab)
+    resultado = []
+    for f in filas:
+        if f and any(v not in (None, "") for v in f):
+            fila = list(f)[:n_cols] + [None] * max(0, n_cols - len(f))
+            resultado.append(fila)
+    return resultado
 
 
 def _dec(valor, default="0"):
@@ -332,10 +339,12 @@ def _texto(v):
 @transaction.atomic
 def importar_filas(filas):
     """Crea/actualiza productos. Devuelve (creados, actualizados, omitidos)."""
-    from .models import MovimientoStock, Producto
+    from .models import Categoria, MovimientoStock, Producto
 
+    categorias_cache = {c.nombre.lower(): c for c in Categoria.objects.all()}
     creados = actualizados = omitidos = 0
     for f in filas:
+        tiene_col_categoria = len(f) >= len(ENCABEZADOS)
         f = list(f) + [None] * (len(ENCABEZADOS) - len(f))
         nombre = _texto(f[0])[:150]
         precio = _dec(f[10])
@@ -344,6 +353,16 @@ def importar_filas(filas):
             continue
         codigo = (_texto(f[2]) or _texto(f[3]))[:50] or None
         stock, costo = _entero(f[6]), _dec(f[9])
+
+        categoria_obj = None
+        if tiene_col_categoria:
+            cat_nombre = _texto(f[13])[:100]
+            if cat_nombre:
+                clave = cat_nombre.lower()
+                categoria_obj = categorias_cache.get(clave)
+                if categoria_obj is None:
+                    categoria_obj = Categoria.objects.create(nombre=cat_nombre)
+                    categorias_cache[clave] = categoria_obj
 
         prod = None
         if codigo:
@@ -361,6 +380,8 @@ def importar_filas(filas):
             prod.nombre, prod.codigo_barras = nombre, codigo
             prod.precio_costo, prod.precio_venta = costo, precio
             prod.stock_actual, prod.activo = stock, True
+            if tiene_col_categoria:
+                prod.categoria = categoria_obj
             prod.save()
             if anterior != stock:
                 MovimientoStock.objects.create(
@@ -370,8 +391,8 @@ def importar_filas(filas):
             actualizados += 1
         else:
             prod = Producto.objects.create(
-                nombre=nombre, codigo_barras=codigo, precio_costo=costo,
-                precio_venta=precio, stock_actual=stock, activo=True,
+                nombre=nombre, codigo_barras=codigo, categoria=categoria_obj,
+                precio_costo=costo, precio_venta=precio, stock_actual=stock, activo=True,
             )
             if stock > 0:
                 MovimientoStock.objects.create(
